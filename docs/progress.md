@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-01, HEAD a631814. Updated at the end of every task (see
+Last updated: 2026-12-01, HEAD 99b61d6. Updated at the end of every task (see
 [CLAUDE.md](../CLAUDE.md)).
 
 ## Current
@@ -20,12 +20,10 @@ Last updated: 2026-12-01, HEAD a631814. Updated at the end of every task (see
   (AMFI NAV, ranking, "how sure" history stats, split calculator with minimums, keep/exit
   flags); S7 dashboard + scheduler + end-to-end test + daily stock predictions/audit/paper
   trading. Every module takes the owner's capital amount (a shared sizing component, S5i).
-- Now: S7b (the local dashboard: a read-only FastAPI backend and a Streamlit screen over the
-  engines that already exist) in progress. S6a to S7a reviews all PASSED (planner, 2026-11-27
-  to 2026-12-01); the S7a review confirmed CI and compose-smoke green at f9d7628, migration
-  0012 applied, nothing promoted to active, and endorsed the open(t+1) entry as a correction
-  to that task's prompt rather than a deviation. S7b is the last S7 piece. No task is started
-  without a prompt. 0.11 (remove the testing-laptop
+- Now: S7b (the local dashboard) done, awaiting planner review. S6a to S7a reviews all
+  PASSED (planner, 2026-11-27 to 2026-12-01). S7b was the last S7 piece, so the sprint's
+  dashboard / scheduler / end-to-end-test / daily-stock-predictions goal is complete except
+  the scheduler (planned 1.8). No task is started without a prompt. 0.11 (remove the testing-laptop
   dependency) stays planned for not before 2026-12-03.
 - Phase 1 plan (owner-confirmed 2026-11-21, updated 2026-11-22; one session per task): 1.0
   groundwork; 1.1 instruments and watchlist; 1.2 news feeds; 1.2b per-company news (Google
@@ -222,6 +220,7 @@ Last updated: 2026-12-01, HEAD a631814. Updated at the end of every task (see
 | S6d | done 2026-11-27 (HEAD 0860459) | passed (planner, 2026-12-01) | The DEFAULT lumpsum window now has to contain a real fall. It is anchored on the most recent decline of 20% or more in the market reference (the 37% fall of 2020) and stretched back as far as every ranked fund allows: 2020-01-03 to 2026-11-25, 387 funds ranked. The 75 funds that were not reporting through it are NAMED as untested in a downturn, not dropped. `--common-years N` (now warning when the window asked for holds no fall) and `--allow-calm-window` remain as deliberate escapes, and a reference with no decline falls back to the longest shared window with a loud notice rather than failing. No migration, nothing stored |
 | S6e | done 2026-11-28 (HEAD c2f3afe) | passed (planner, 2026-12-01) | One downturn-evidence signal both ranking commands print from, so neither can grow a notice the other lacks. A window is flagged when it holds no decline of 20% or more, and separately when it is under the three-year floor; either way it is still ranked, never refused, and the warning names the `--common-years` (ranking) or `--min-history` (plan) number that reaches the next fall further back. `mf sip` keeps the horizon window on purpose. No migration, nothing stored |
 | S6f | done 2026-11-28 (HEAD 7b53878) | passed (planner, 2026-12-01) | The no-fall notice takes its VOLUME from how surprising the state is, so a warning that fires on nearly every run stops reading as noise. A plan measured over its own horizon gets a calm `note:`; a ranking where a fall-anchored default was left behind on purpose keeps the loud `!!`. The words after the marker come from one shared constant and are byte-identical either way. The three-year floor warning stays loud everywhere. No migration, nothing stored |
+| S7b | done 2026-12-01 (HEAD 99b61d6) | awaiting planner review | The local dashboard: a read-only FastAPI backend (`dashboard api`) and a Streamlit screen (`dashboard ui`), both bound to 127.0.0.1 and nothing else. Six pages - home with one shared capital input, intraday, mutual funds, stocks, audit, data health - over the engines that already exist; no new analysis and no migration. Every payload and every page carries the disclaimer, stock and intraday results carry the candidate marker, and the mutual-fund pages show the command line's own report so its survivorship note and minimum-history rule arrive word for word. Every route is a GET and a test walks the route table; a POST returns 405. `intraday_run.replay_day` was split out so the screen's trade cards and the terminal's lines are one computation, with the printed output unchanged. New dependencies: fastapi, uvicorn, streamlit, plotly |
 | S7a | done 2026-12-01 (HEAD a631814) | awaiting planner review | The offline daily stock engine. `predict daily` scores a universe with each stock's sector model (pooled fallback), ranks it by P(up) and stores it twice: the ranked row in Postgres `daily_predictions` and the append-only WHY - every feature value, the SHAP reasons as sentences, the news items - in the MongoDB `prediction_audit` collection that already existed, so no audit table was added. `paper run` simulates the top-ranked ones from the owner's capital, entering at open(t+1) and exiting at close(t+h) - the window the labels measure - after every charge and slippage, next to the equal-weight baseline. `audit` joins prediction, reasons, news, realised outcome and any paper trade, and fills the outcome exactly once. Migration 0012 (three tables). Nothing promoted, no order placed, every output carries the candidate marker and the disclaimer |
 | S6g | done 2026-12-01 (HEAD 119c3d0) | awaiting planner review | Postgres headroom reclaimed. `intraday prune-universe` computes the instruments a named universe has and `nifty50` does not (index, VIX and sector instruments are protected too, though no universe lists them), refuses rather than guess, and deletes one instrument per explicit transaction so it is resumable. 47,752,568 1-minute rows of the concluded movers100 experiment removed; every protected row count identical; the evidence - backtest_runs, backtest_trades, model_versions, MLflow, Parquet and universe_members - untouched. `VACUUM FULL` then took the database from 15,079.8 MB to 5,628.1 MB, 73.6% to 27.5% of the configured cap. No migration |
 | 1.3 | planned (now part of S1) | – | Upstox login and token |
@@ -244,6 +243,14 @@ Last updated: 2026-12-01, HEAD a631814. Updated at the end of every task (see
   taken before manifests existed; it has no manifest and leaves with the 7-per-kind rotation.
 - Testing laptop (`restricted`): unchanged, on the cloud databases (migration 0003, MongoDB
   collections set up).
+- S7b (2026-12-01): no database change at all - still migration 0012, no new table, no new
+  row written by the dashboard. The only new local artefact is `DATA_DIR/dashboard.json`,
+  which remembers the capital the screen starts from and is gitignored. Four new
+  dependencies (fastapi, uvicorn, streamlit, plotly); fastapi and uvicorn were already
+  installed as mlflow's and are now declared directly. Both servers were started and checked:
+  the API answered on 127.0.0.1:8787 and on no other address, a POST to it returned 405, and
+  all six screen pages rendered against the stored data with no exception and the disclaimer
+  on each.
 - S7a (2026-12-01): local Postgres at migration 0012 (three new tables: daily_predictions,
   paper_runs, paper_trades). Predictions were produced for two days of the nifty50 universe,
   one paper run was simulated and the audits of both days exist; the MongoDB prediction_audit
@@ -431,6 +438,18 @@ Last updated: 2026-12-01, HEAD a631814. Updated at the end of every task (see
 
 ## Carry-forward items
 
+- The dashboard is TWO programs and the screen needs the backend: start
+  `dashboard api` first, then `dashboard ui`. Both bind to 127.0.0.1 only; never change that
+  to `0.0.0.0`, and a test checks the command line never does.
+- The mutual-fund pages show the command line's printed report, captured as text, rather than
+  a second rendering. That is deliberate - the survivorship note, the minimum-history rule and
+  the past-performance line come from the same code the terminal prints - but it means those
+  pages have no sortable table. Intraday, stocks, paper runs and health do.
+- `from __future__ import annotations` plus `Annotated[...]` on a FastAPI route defined inside
+  a factory function silently loses the parameter: the hint cannot be resolved from the
+  closure, and the query argument is then ignored rather than rejected. It cost two date
+  filters in this task before a test caught it. `test_api.py` now asserts every OpenAPI
+  parameter keeps a type, which is what makes that failure visible.
 - The paper simulation enters at the **open of the next trading day**, not at the close of
   the prediction day as the S7a prompt's method step 4 said. The prediction is made at 08:30
   IST the morning after, so that close is already history and entering at it would be trading
