@@ -463,3 +463,15 @@
   removed the alarm-fatigue; session-state would be a new mechanism with new failure modes
   for marginal benefit. The per-path calm `note:` is the accepted resting state until the
   next >= 20% fall clears it naturally.
+
+## 2026-12-01 - Prune the concluded movers100 intraday candles
+- Decision: Remove the 1-minute candles of instruments that only the movers100 universe uses
+  (never Nifty 50, indices, VIX or sector instruments) with a dry-run-first, tested command, a
+  backup verified before and after, and an owner STOP before the delete. Backtest results,
+  model_versions, MLflow, Parquet, universe_members, decisions and docs stay. The candles can
+  be re-downloaded from Upstox.
+- Concern (planner): The delete is hard to undo; recovery costs about 98 minutes and an
+  Upstox login. Protected instruments are shared with the nifty50 universe, so the set
+  difference must be exact. Space is only freed after a vacuum that needs spare room.
+- Reason (owner): Intraday cash equity is concluded; free the database headroom before more
+  modules (S7) add data.

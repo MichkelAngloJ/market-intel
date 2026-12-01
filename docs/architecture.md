@@ -1093,6 +1093,36 @@ regime-dependent: +5.15 bps in 2022, +10.25 in 2023, +13.27 in 2024 (82% of all 
 mechanism is real and the leakage test passes on this universe, but it is not a current edge and
 nothing is promoted.
 
+### Reclaiming space from a concluded universe (S6g)
+
+`candles_intraday` is keyed by `(instrument_id, interval, ts)` and carries no universe column,
+which is right - an instrument's candles are the same candles whichever universe asked for them
+- but it means "the movers100 candles" is a set difference, not a column filter:
+the universe's members minus everything protected.
+
+Protected is deliberately wider than "the other universe". It is every `nifty50` member **plus**
+every instrument keyed `NSE_INDEX|...`. The index, VIX and sector instruments are the second
+group because they belong to no universe at all and so would otherwise be invisible to a
+membership-based rule, while every intraday feature build reads them. The universes overlap
+too: one movers100 stock is also in the Nifty 50, so a naive "delete the universe's candles"
+would have taken a protected stock with it.
+
+The guard is a refusal, not a filter. After the difference is taken, the result is checked
+against the protected set again, and a non-empty intersection aborts the whole run rather than
+silently skipping those instruments - if the two ever disagree, the difference is broken and
+the right answer is to stop.
+
+The delete is dry-run unless `--yes`, and works one instrument per explicit transaction (this
+project's connections are autocommit, so transactions are managed in the code). That bounds
+what an interruption can leave behind to whole instruments, and makes the command resumable
+without any stored progress: the work remaining is simply the rows that are still there, so a
+re-run of a finished prune deletes nothing.
+
+`universe_members` is never touched, so the universe survives its candles and can be
+re-downloaded by name. Nor are `backtest_runs`, `backtest_trades`, `model_versions`, the MLflow
+store or the Parquet feature and label months: the experiment's conclusions outlive its raw
+data, which is the whole point of pruning the raw data.
+
 ## Mutual funds: AMFI NAV and the "how sure" statistics
 
 Priority 2, and a different kind of problem from intraday: nobody is trying to beat a fee

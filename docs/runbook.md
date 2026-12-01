@@ -249,6 +249,12 @@ changing the secret matters more than rewriting history.
 - Apply only **after CI and compose-smoke are green**, with the owner login:
   `uv run alembic upgrade head`, then `uv run alembic current` (should say `(head)`).
 - **Never downgrade real data**: a downgrade drops tables. Downgrades run only in CI.
+- **The owner login is also what reclaims space.** `VACUUM FULL` needs to own the table, and
+  the app login does not, so a vacuum after a large delete runs with the owner login - the
+  fourth sanctioned use, alongside alembic, `mongo_setup` and backup/restore (owner, 2026-12-01).
+  Postgres does **not** fail when the login may not vacuum: it prints
+  `permission denied to vacuum "<table>", skipping it` as a WARNING and carries on, so always
+  check the table size either side rather than trusting a clean exit.
 - New migration: change `src/market_intel/db/schema.py`, then
   `uv run alembic revision --autogenerate -m "..."` against an empty database (or render the
   operations as in 0001), review it by hand, and let CI's `alembic check` confirm there's no
@@ -561,6 +567,71 @@ for the day after losing 2%, and take at most 5 trades a day. A tight stop canno
 risk budget, because the position would exceed the capital: with a 0.25% stop the exposure cap
 binds and the trade risks about 0.25% of capital. Intraday (MIS) leverage is not modelled, and
 no command ever places an order.
+
+### Pruning a concluded universe's candles (S6g)
+
+When a universe's experiment is over, its 1-minute candles are usually the largest thing in
+Postgres and the easiest thing to get back: they re-download from Upstox. The evidence does
+not re-download, so nothing else goes.
+
+| Task | Command |
+|---|---|
+| What would go (the default; deletes nothing) | `uv run python -m market_intel.intraday prune-universe --name movers100` |
+| The same, said out loud | add `--dry-run` |
+| Actually delete | add `--yes` |
+| Give the space back afterwards | `VACUUM FULL candles_intraday;` then `ANALYZE candles_intraday;`, **with the owner login** (see [Migrations](#migrations)) |
+
+`candles_intraday` has no universe column, so the rows to remove are **computed**: the
+instruments that the named universe has and `nifty50` does not. The command refuses rather
+than guess if the name is `nifty50`, if the set comes out empty (usually a typo in the name),
+or if any target also turns out to be protected. Protected means a `nifty50` member **or** an
+instrument keyed `NSE_INDEX|...` - the index, VIX and sector instruments belong to no universe
+at all, and every intraday feature build needs them.
+
+It deletes one instrument per transaction, so interrupting it is safe: run it again and it
+picks up what is left. A finished prune re-run deletes 0 rows.
+
+**Back up first, then verify - in that order.** A backup you have not restored is a hope, not a
+backup, and this delete is the kind you only find out about later:
+
+```
+ALERT_DRY_RUN=true uv run python -m market_intel.backup
+ALERT_DRY_RUN=true uv run python -m market_intel.backup --verify
+```
+
+Both must print `result: OK` before `--yes`. Take a fresh pair afterwards too; the second one
+is smaller.
+
+**The space does not come back on its own.** A `DELETE` only marks rows dead, so the database
+size is unchanged until the table is rewritten. `VACUUM FULL` needs to **own** the table, which
+the app login does not, so this one step runs with the owner login; and it warns rather than
+fails if it may not, so check the size either side. It writes a new copy and drops the old one
+only when it is finished, so it needs free space of roughly the size of what it is
+**keeping**, and it holds an ACCESS EXCLUSIVE lock on the table throughout: nothing else may
+read or write `candles_intraday` while it runs. Check the free space inside the container
+first (`docker compose ... exec postgres sh -c 'df -h $PGDATA'`). `ANALYZE` afterwards gives
+the planner fresh statistics for the much smaller table.
+
+**If the Docker disk file does not shrink on the host, that is expected.** Postgres gives the
+space back to its filesystem; the WSL virtual disk does not hand it back to Windows. The space
+is free for the database to reuse, which is what the health percentage measures. Do not try to
+compact the virtual disk.
+
+**Getting the candles back**, if the experiment is ever reopened:
+
+```
+uv run python -m market_intel.candles intraday --universe movers100 --from 2022-01-01
+```
+
+It needs a fresh Upstox login and takes about 98 minutes (most of it waiting on the rate
+limit). The `universe_members` rows were never deleted, so the universe is still there and the
+download knows what to fetch.
+
+**What needs those candles again, and what does not.** `replay`, `backtest`, `train`,
+`precision` and the feature and label builds for the pruned stocks all need the candles back
+before they will run. The stored results do not: `backtest_runs`, `backtest_trades`,
+`model_versions`, the MLflow runs and the Parquet feature and label months are all untouched by
+the prune, so `intraday report` keeps printing every result the experiment produced.
 
 ## Mutual funds (AMFI NAV)
 
