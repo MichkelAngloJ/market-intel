@@ -71,6 +71,9 @@ Details, including how to copy secrets safely, are in the
 | `uv run python -m market_intel.intraday backtest --capital 100000` | Intraday rule strategies and the meta-model against the baselines, after all charges (`train`, `report`, `replay`) |
 | `uv run python -m market_intel.models train --horizon 21` | Walk-forward models vs baselines after costs, SHAP, MLflow, candidate versions (`report` shows the tables) |
 | `uv run python -m market_intel.watchlist list` | Shows the watchlist (`add SYMBOL`, `remove SYMBOL`; max 50, stored only in the database) |
+| `uv run python -m market_intel.predict daily` | Ranks a universe by P(up) over 21 trading days with the stored candidate models and records why (SHAP reasons, news used) |
+| `uv run python -m market_intel.paper run --capital 250000` | Paper-trades those predictions after every charge against the equal-weight baseline - a simulation; no order is ever placed |
+| `uv run python -m market_intel.audit --symbol TCS` | Why one prediction was made and how it turned out (or "outcome pending"); append-only |
 
 The daily routine and what to do when a check fails are in the
 [runbook](docs/runbook.md#daily-routine).
