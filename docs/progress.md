@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-11-28, HEAD 7b53878. Updated at the end of every task (see
+Last updated: 2026-12-01, HEAD 119c3d0. Updated at the end of every task (see
 [CLAUDE.md](../CLAUDE.md)).
 
 ## Current
@@ -20,8 +20,10 @@ Last updated: 2026-11-28, HEAD 7b53878. Updated at the end of every task (see
   (AMFI NAV, ranking, "how sure" history stats, split calculator with minimums, keep/exit
   flags); S7 dashboard + scheduler + end-to-end test + daily stock predictions/audit/paper
   trading. Every module takes the owner's capital amount (a shared sizing component, S5i).
-- Now: S6g (reclaim Postgres space by pruning the concluded movers100 intraday candles) in
-  progress. S6a to S6f reviews all PASSED (planner, 2026-11-27 and 2026-12-01). 0.11 (remove the testing-laptop
+- Now: S6g (reclaim Postgres space by pruning the concluded movers100 intraday candles) done,
+  awaiting planner review. S6a to S6f reviews all PASSED (planner, 2026-11-27 and 2026-12-01).
+  Next: S7 (dashboard, scheduler, end-to-end test and the daily stock predictions / audit /
+  paper trading), which is why the headroom was wanted. No task is started without a prompt. 0.11 (remove the testing-laptop
   dependency) stays planned for not before 2026-12-03.
 - Phase 1 plan (owner-confirmed 2026-11-21, updated 2026-11-22; one session per task): 1.0
   groundwork; 1.1 instruments and watchlist; 1.2 news feeds; 1.2b per-company news (Google
@@ -218,6 +220,7 @@ Last updated: 2026-11-28, HEAD 7b53878. Updated at the end of every task (see
 | S6d | done 2026-11-27 (HEAD 0860459) | passed (planner, 2026-12-01) | The DEFAULT lumpsum window now has to contain a real fall. It is anchored on the most recent decline of 20% or more in the market reference (the 37% fall of 2020) and stretched back as far as every ranked fund allows: 2020-01-03 to 2026-11-25, 387 funds ranked. The 75 funds that were not reporting through it are NAMED as untested in a downturn, not dropped. `--common-years N` (now warning when the window asked for holds no fall) and `--allow-calm-window` remain as deliberate escapes, and a reference with no decline falls back to the longest shared window with a loud notice rather than failing. No migration, nothing stored |
 | S6e | done 2026-11-28 (HEAD c2f3afe) | passed (planner, 2026-12-01) | One downturn-evidence signal both ranking commands print from, so neither can grow a notice the other lacks. A window is flagged when it holds no decline of 20% or more, and separately when it is under the three-year floor; either way it is still ranked, never refused, and the warning names the `--common-years` (ranking) or `--min-history` (plan) number that reaches the next fall further back. `mf sip` keeps the horizon window on purpose. No migration, nothing stored |
 | S6f | done 2026-11-28 (HEAD 7b53878) | passed (planner, 2026-12-01) | The no-fall notice takes its VOLUME from how surprising the state is, so a warning that fires on nearly every run stops reading as noise. A plan measured over its own horizon gets a calm `note:`; a ranking where a fall-anchored default was left behind on purpose keeps the loud `!!`. The words after the marker come from one shared constant and are byte-identical either way. The three-year floor warning stays loud everywhere. No migration, nothing stored |
+| S6g | done 2026-12-01 (HEAD 119c3d0) | awaiting planner review | Postgres headroom reclaimed. `intraday prune-universe` computes the instruments a named universe has and `nifty50` does not (index, VIX and sector instruments are protected too, though no universe lists them), refuses rather than guess, and deletes one instrument per explicit transaction so it is resumable. 47,752,568 1-minute rows of the concluded movers100 experiment removed; every protected row count identical; the evidence - backtest_runs, backtest_trades, model_versions, MLflow, Parquet and universe_members - untouched. `VACUUM FULL` then took the database from 15,079.8 MB to 5,628.1 MB, 73.6% to 27.5% of the configured cap. No migration |
 | 1.3 | planned (now part of S1) | – | Upstox login and token |
 | 1.4 | planned | – | Daily candles with gap detection and backfill |
 | 1.5 | planned | – | Intraday candles |
@@ -238,6 +241,14 @@ Last updated: 2026-11-28, HEAD 7b53878. Updated at the end of every task (see
   taken before manifests existed; it has no manifest and leaves with the 7-per-kind rotation.
 - Testing laptop (`restricted`): unchanged, on the cloud databases (migration 0003, MongoDB
   collections set up).
+- S6g (2026-12-01): local Postgres unchanged at migration 0011, but much smaller.
+  candles_intraday went from 76,101,575 rows (13,750.7 MB) to 28,349,007 (4,299.9 MB) and the
+  database from 15,079.8 MB to 5,628.1 MB: 73.6% -> 27.5% of the 20,480 MB configured cap. The
+  Postgres dump went from 1.2 GB to 710.6 MB and still verifies. The movers100 stocks now have
+  NO 1-minute candles: `replay`, `backtest`, `train`, `precision` and the feature and label
+  builds for them need a re-download first (about 98 minutes, Upstox login). Their stored
+  results and Parquet months are untouched. The WSL virtual disk did not shrink on the host and
+  was not compacted.
 - S6f (2026-11-28): local databases unchanged, still at 0011. `mf sip` over a five-year
   horizon now reads `note: no fall in this window: ...` where it read `!! NO FALL IN THIS
   WINDOW: ...`; `mf lumpsum --allow-calm-window` still reads `!!`. Same sentence in both.
@@ -410,6 +421,16 @@ Last updated: 2026-11-28, HEAD 7b53878. Updated at the end of every task (see
 
 ## Carry-forward items
 
+- The movers100 1-minute candles are GONE (S6g, owner-approved). Re-download with
+  `uv run python -m market_intel.candles intraday --universe movers100 --from 2022-01-01`
+  (~98 min, needs an Upstox login) before any intraday command for those stocks. The universe
+  membership, the backtests and the Parquet months all survived.
+- `VACUUM FULL` needs the owner login (`POSTGRES_ADMIN_URL`): the app login does not own the
+  tables, and Postgres only WARNS and skips rather than failing. The owner approved this as a
+  fourth sanctioned use of that login on 2026-12-01; it is in the runbook under Migrations.
+  Always check the table size either side of a vacuum.
+- Postgres has headroom again (27.5%), but the health check measures a CONFIGURED cap
+  (`pg_storage_limit_mb`, 20,480 MB), not a disk. It warns at 80%.
 - 1.3: the owner's Upstox mobile app is signed in; evaluate the approve-on-phone token option.
 - First Upstox backfill takes hours (2000 requests per 30 minutes); it must resume safely.
 - Phase 2: decide when the `llm` settings group counts as complete (lean: Gemini OR Groq).
