@@ -494,3 +494,20 @@
 - Reason (owner): Priority-3 stocks need daily predictions, an audit of why and how they
   turned out, and paper trading to see how they would have done - shown honestly, never as
   advice.
+
+## 2026-12-01 - The local dashboard (FastAPI backend + Streamlit screen)
+
+- Decision: Add a local, read-only dashboard - a FastAPI backend on 127.0.0.1 serving the
+  existing intraday, mutual-fund, stock-prediction, paper-trading, audit and health results as
+  JSON, and a Streamlit screen over it with six pages (home with one shared capital input,
+  intraday, mutual funds, stocks, audit, data health), equal prominence for intraday/mutual
+  funds/stocks, Plotly charts and the disclaimer on every page. New dependencies (fastapi,
+  uvicorn, streamlit, plotly). No new analysis, no migration, no order controls, nothing
+  promoted; both servers bind to 127.0.0.1 only and the API has no write route.
+- Concern (planner): A screen makes candidate results look more authoritative than they are,
+  so the candidate / does-not-beat-baseline badges, the intraday tested-out framing, the
+  mutual-fund survivorship and min-history notes, and the disclaimer must be on every page;
+  the API must stay read-only and local so nothing can trade or be exposed. The model booster
+  files are not in the database backup and must be kept separately.
+- Reason (owner): Priority is a comfortable local view of everything built - intraday, mutual
+  funds, stocks, audit and health - in one place, with the capital input shared across modules.

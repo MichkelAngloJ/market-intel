@@ -299,6 +299,17 @@ Streamlit dashboard + FastAPI backend. Pages: Today's signals, Stock detail, Pap
 Audit, Data health (gaps, last update, token status, API errors, LLM spend). Later: IPO,
 Mutual funds.
 
+Built in S7b as two programs, both on **127.0.0.1 only**: a read-only JSON backend
+(`dashboard api`) and the screen over it (`dashboard ui`). Six pages - Home, Intraday, Mutual
+funds, Stocks, Audit, Data health - with intraday, mutual funds and stocks given equal room,
+and one capital input in the sidebar shared by all of them (kept in a local file, never the
+database). The backend has no route that writes, trades, promotes a model or sends an alert,
+and a test walks its route table to prove it; the screen has no control that could ask for
+one. Every page ends with the disclaimer, every stock result carries the candidate marker,
+the intraday pages lead with the finding that nothing beat doing nothing after costs, and the
+mutual-fund pages show the command line's own report so its survivorship note and
+minimum-history rule arrive word for word.
+
 ## Definition of done (per phase)
 
 - Code and tests pass.

@@ -1592,6 +1592,54 @@ session in the window). Once it has, it fills the outcome into the audit exactly
 says plainly whether the model was right or wrong on the direction - a wrong call is reported
 as a wrong call. `--no-fill` reads without writing anything at all.
 
+## The dashboard: two local programs
+
+Sprint S7b (decision 2026-12-01). A read-only FastAPI backend (`market_intel.api`) and a
+Streamlit screen (`market_intel.dashboard_app`), started by one command line
+(`market_intel.dashboard`). Both listen on 127.0.0.1 and nothing else.
+
+**Why two programs rather than one.** Streamlit re-runs its whole script on every click. If
+the pages read the databases directly, a slider would re-open connections and re-measure every
+mutual fund. Putting the work behind an HTTP boundary makes each page a request against
+something that can be called, cached and tested on its own - and it means the question "can
+this screen change anything?" has an answer that can be checked mechanically rather than read
+off the source: the backend has no route that is not a GET, and a test walks its route table
+to keep it so. A POST to it returns 405 because there is nothing to post to.
+
+**Why 127.0.0.1 and no login.** The dashboard is the owner's laptop. Binding to the loopback
+address means nothing off the machine can reach either program, which is a stronger guarantee
+than a password on an open port would be. There is therefore deliberately no authentication:
+adding one would suggest the service is meant to be reachable. `0.0.0.0` must never be used,
+and the test suite asserts the command line never passes it.
+
+**No new analysis lives here.** Each endpoint calls what the command line already calls -
+`intraday_run.replay_day`, the `mf_cli` report functions, `predict`/`paper`/`audit`,
+`health.run_checks` - and reshapes the answer. The replay was refactored for this: `replay_day`
+now returns the trade plans and their outcomes as data and `run_replay` formats exactly that,
+so the screen's cards and the terminal's lines are one computation rendered twice and cannot
+drift apart. The mutual-fund pages go further and show the command line's printed report
+verbatim, because that report carries the survivorship note, the minimum-history rule and the
+past-performance line - rendering them a second time would be a second chance to lose one.
+
+**The honesty is in the shape of the code.** The backend builds every answer through one
+helper that attaches the disclaimer, and a second one for stock and intraday answers that
+attaches the candidate framing as well, so a payload without the caveat is not something a
+route can accidentally return. On the screen, each page is assembled by a pure builder in
+`market_intel.dashboard` that does the same, and the Streamlit functions only draw what the
+builder returned. That is why the page tests need no browser: what a page claims is a value,
+not a side effect.
+
+**The shared capital.** One number in the sidebar feeds the intraday sizing, the mutual-fund
+amounts and the figures on Home, so the pages cannot quietly assume different sums. It is kept
+in `DATA_DIR/dashboard.json`, written by the screen and only read by the API - a file rather
+than a table, because it is a preference of this laptop, not project data, and because giving
+the read-only backend a write path for it would have cost the guarantee above.
+
+**What is deliberately absent.** No control places, schedules or approves an order; no control
+promotes a model; no endpoint sends an alert. The intraday pages lead with the finding that no
+rule and no model beat doing nothing after charges, rather than burying it under the charts
+that show the attempt.
+
 ## Health check
 
 `uv run python -m market_intel.health` runs every check and prints `STATUS | CHECK | MESSAGE`;

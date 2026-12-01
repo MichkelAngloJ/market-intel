@@ -74,6 +74,8 @@ Details, including how to copy secrets safely, are in the
 | `uv run python -m market_intel.predict daily` | Ranks a universe by P(up) over 21 trading days with the stored candidate models and records why (SHAP reasons, news used) |
 | `uv run python -m market_intel.paper run --capital 250000` | Paper-trades those predictions after every charge against the equal-weight baseline - a simulation; no order is ever placed |
 | `uv run python -m market_intel.audit --symbol TCS` | Why one prediction was made and how it turned out (or "outcome pending"); append-only |
+| `uv run python -m market_intel.dashboard api` | The local read-only JSON backend on 127.0.0.1 (docs at `/docs`); no route writes, trades or promotes anything |
+| `uv run python -m market_intel.dashboard ui` | The Streamlit screen on 127.0.0.1: intraday, mutual funds, stocks, audit and data health, with one shared capital input |
 
 The daily routine and what to do when a check fails are in the
 [runbook](docs/runbook.md#daily-routine).

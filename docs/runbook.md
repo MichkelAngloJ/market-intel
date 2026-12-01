@@ -465,6 +465,52 @@ normal: their future isn't known yet).
 day, and the features that changed; the cause is a feature that looks ahead. Fix the feature in
 `build_features` (a code task) and run the test again.
 
+## The dashboard (S7b)
+
+How it works: [architecture](architecture.md#the-dashboard-two-local-programs).
+
+Two programs, both on **127.0.0.1 only**. Start the backend first, then the screen, in two
+terminals:
+
+| Task | Command |
+|---|---|
+| The read-only JSON backend | `uv run python -m market_intel.dashboard api` (http://127.0.0.1:8787, docs at `/docs`) |
+| The screen | `uv run python -m market_intel.dashboard ui` (http://127.0.0.1:8501) |
+| A different port | `... api --port 9000`, then `... ui --api-port 9000` |
+| Show or set the starting capital | `uv run python -m market_intel.dashboard capital --set 250000` |
+
+Both bind to the loopback address and nothing else, so nothing outside this laptop can reach
+them. That is also why there is no login screen: there is no network path to protect. Never
+change the address to `0.0.0.0`; a test checks the command line never does.
+
+**The capital input.** The sidebar has ONE capital box, shared by every page: the intraday
+replay sizes its trades from it, the mutual-fund tabs invest it, and the figures on Home
+follow it. It is remembered in `DATA_DIR/dashboard.json`, which is gitignored and never in the
+database. The screen writes that file; the API only reads it, which is what keeps "no API route
+writes anything" literally true.
+
+**The six pages.** Home (capital, status, a health badge and whether the Upstox token is still
+valid, with the one command that renews it); Intraday; Mutual funds; Stocks; Audit; Data
+health. Intraday, mutual funds and stocks get equal room because they are three separate
+pieces of work, not a main one with two extras.
+
+**What the screen will not do.** There is no button that places, schedules or approves an
+order, none that promotes a model, and none that sends an alert - and the backend has no route
+that would accept one. Every page ends with the disclaimer; the stock pages carry the
+candidate marker; the intraday pages say the module was tested and shelved; the mutual-fund
+pages show the command line's own report, so the survivorship note and the minimum-history
+rule arrive word for word.
+
+**If a page says it cannot reach the backend,** the API is not running: start it in the other
+terminal. A mutual-fund ranking measures every fund and can take a minute or two; the page
+shows a spinner and the client waits up to three minutes.
+
+**Model files are not in the database backup.** `uv run python -m market_intel.backup` dumps
+Postgres and MongoDB. It does **not** include `DATA_DIR/models` (the LightGBM boosters) or
+`DATA_DIR/mlflow`. A restored database can show stored predictions and audits, but
+`predict daily` cannot score a new day without those files: keep that folder copied somewhere
+of its own, or retrain with `models train`. (Carry-forward from S7a.)
+
 ## Daily stock predictions, paper trading and the audit (S7a)
 
 How it works: [architecture](architecture.md#daily-predictions-paper-trading-and-the-audit-trail).
