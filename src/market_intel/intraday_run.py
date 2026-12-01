@@ -435,7 +435,63 @@ def last_built_day(settings: Settings, label_version: str) -> date:
     return max(both)
 
 
-def run_replay(
+@dataclass
+class ReplayStep:
+    """One decision of a replayed day: the plan as it was sized, and what happened to it."""
+
+    clock: str
+    plan: Any  # sizing.TradePlan
+    trade: Any  # intraday_backtest.Trade
+    assumed_probability: bool  # True when the rule has no model and 50% was assumed
+    realised_after: float  # the day's running net result once this trade closed
+
+
+@dataclass
+class Replay:
+    """A replayed day, as data. :func:`run_replay` formats exactly this and adds nothing."""
+
+    day: date
+    strategy: str
+    description: str
+    label_version: str
+    variant: str | None
+    capital: float
+    policy: SizingPolicy
+    slippage_bps: float
+    steps: list[ReplayStep] = field(default_factory=list)
+    result: Any | None = None  # intraday_backtest.BacktestResult, None when nothing fired
+    note: str | None = None  # why there is no result
+
+    @property
+    def trades(self) -> list[Any]:
+        return [] if self.result is None else list(self.result.trades)
+
+    @property
+    def notional(self) -> float:
+        return sum(t.entry * t.quantity for t in self.trades)
+
+    @property
+    def move(self) -> float:
+        return sum(abs(t.exit_price - t.entry) * t.quantity for t in self.trades)
+
+    @property
+    def loss_limit(self) -> float:
+        """Rupees the day may lose before the rules stop it."""
+        return self.policy.loss_limit_amount
+
+    @property
+    def realised(self) -> float:
+        return 0.0 if self.result is None else float(self.result.net_profit)
+
+    @property
+    def loss_limit_used(self) -> float:
+        """How much of the daily loss limit this day spent, 0..1 (0 while it is ahead)."""
+        if self.loss_limit <= 0 or self.realised >= 0:
+            return 0.0
+        return min(1.0, abs(self.realised) / self.loss_limit)
+
+
+def replay_day(
     settings: Settings,
     conn: Any,
     *,
@@ -446,12 +502,28 @@ def run_replay(
     strategy: str = "orb_15",
     slippage_bps: float = HEADLINE_SLIPPAGE,
     universe: str = "nifty50",
-) -> list[str]:
-    """Step through one past day and print each trade plan and what happened to it."""
+) -> Replay:
+    """Step through one past day and return every trade plan and its outcome, as data.
+
+    This is the whole of the replay; :func:`run_replay` only turns it into text and the
+    dashboard reads the same objects, so the screen and the terminal cannot disagree.
+    """
     if strategy not in S.STRATEGY_BY_NAME:
         raise ConfigError(f"unknown strategy {strategy!r}")
     if day is None:
         day = last_built_day(settings, label_version)
+    rule = S.STRATEGY_BY_NAME[strategy]
+    policy = _policy(capital)
+    replay = Replay(
+        day=day,
+        strategy=strategy,
+        description=rule.description,
+        label_version=label_version,
+        variant=variant if label_version == "v2" else None,
+        capital=capital,
+        policy=policy,
+        slippage_bps=slippage_bps,
+    )
     features, labels = _load(settings, label_version, day, day)
     if features.empty:
         raise ConfigError(f"no built features for {day}")
@@ -462,7 +534,6 @@ def run_replay(
             (universe,),
         ).fetchall()
     )
-    rule = S.STRATEGY_BY_NAME[strategy]
     signals = rule.signals(features)
     rows = B.prepare(
         features,
@@ -473,19 +544,10 @@ def run_replay(
         target_pct=settings.intraday_target_pct,
         stop_pct=settings.intraday_stop_pct,
     )
-    policy = _policy(capital)
-    out = [
-        f"replay {day} - {strategy} ({rule.description}), labels {label_version}"
-        f" {variant if label_version == 'v2' else ''}".rstrip(),
-        f"capital Rs {capital:,.0f}; risk {policy.risk_per_trade:.0%} per trade;"
-        f" daily loss limit {policy.daily_loss_limit:.0%}; at most"
-        f" {policy.max_trades_per_day} trades; slippage {slippage_bps:g} bps per side",
-        "",
-    ]
     if rows.empty:
-        out.append("no signals on this day: no trade.")
-        return out
-    result = B.simulate(
+        replay.note = "no signals on this day: no trade."
+        return replay
+    replay.result = B.simulate(
         rows,
         name=f"replay_{strategy}",
         label_version=label_version,
@@ -496,7 +558,7 @@ def run_replay(
         period="walk_forward",
     )
     state = DayState()
-    for trade in result.trades:
+    for trade in replay.result.trades:
         clock = (
             pd.Timestamp(trade.decided_at).tz_convert(I.IST).strftime("%H:%M")
             if pd.notna(trade.decided_at)
@@ -514,9 +576,67 @@ def run_replay(
             slippage_bps=slippage_bps,
             require_positive_ev=False,
         )
-        out.append(f"{clock}  decided:")
-        lines = plan.lines()
-        if trade.probability is None:  # a rule has no probability of its own
+        state.record(trade.net_profit)
+        replay.steps.append(
+            ReplayStep(
+                clock=clock,
+                plan=plan,
+                trade=trade,
+                assumed_probability=trade.probability is None,
+                realised_after=state.realised,
+            )
+        )
+    return replay
+
+
+def run_replay(
+    settings: Settings,
+    conn: Any,
+    *,
+    day: date | None = None,
+    capital: float = DEFAULT_CAPITAL,
+    label_version: str = "v2",
+    variant: str = "k15_b10",
+    strategy: str = "orb_15",
+    slippage_bps: float = HEADLINE_SLIPPAGE,
+    universe: str = "nifty50",
+) -> list[str]:
+    """Step through one past day and print each trade plan and what happened to it."""
+    return replay_lines(
+        replay_day(
+            settings,
+            conn,
+            day=day,
+            capital=capital,
+            label_version=label_version,
+            variant=variant,
+            strategy=strategy,
+            slippage_bps=slippage_bps,
+            universe=universe,
+        )
+    )
+
+
+def replay_lines(replay: Replay) -> list[str]:
+    """The replay as text. The dashboard shows the same :class:`Replay` as cards."""
+    policy, capital = replay.policy, replay.capital
+    variant = replay.variant if replay.label_version == "v2" else ""
+    out = [
+        f"replay {replay.day} - {replay.strategy} ({replay.description}),"
+        f" labels {replay.label_version} {variant}".rstrip(),
+        f"capital Rs {capital:,.0f}; risk {policy.risk_per_trade:.0%} per trade;"
+        f" daily loss limit {policy.daily_loss_limit:.0%}; at most"
+        f" {policy.max_trades_per_day} trades; slippage {replay.slippage_bps:g} bps per side",
+        "",
+    ]
+    if replay.result is None:
+        out.append(replay.note or "no trade.")
+        return out
+    for step in replay.steps:
+        trade = step.trade
+        out.append(f"{step.clock}  decided:")
+        lines = step.plan.lines()
+        if step.assumed_probability:  # a rule has no probability of its own
             lines = [
                 line.replace("P(target) 50%", "P(target) 50% (assumed: this rule has no model)")
                 for line in lines
@@ -528,9 +648,7 @@ def run_replay(
             f" costs Rs {trade.costs:,.0f}, net Rs {trade.net_profit:,.0f}"
         )
         out.append("")
-        state.record(trade.net_profit)
-    notional = sum(t.entry * t.quantity for t in result.trades)
-    move = sum(abs(t.exit_price - t.entry) * t.quantity for t in result.trades)
+    result, notional, move = replay.result, replay.notional, replay.move
     out += [
         f"day total: {len(result.trades)} trade(s) on Rs {notional:,.0f} of traded value",
         f"  price moved   Rs {move:>10,.0f}"
