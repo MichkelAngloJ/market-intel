@@ -20,10 +20,12 @@ Last updated: 2026-12-01, HEAD 119c3d0. Updated at the end of every task (see
   (AMFI NAV, ranking, "how sure" history stats, split calculator with minimums, keep/exit
   flags); S7 dashboard + scheduler + end-to-end test + daily stock predictions/audit/paper
   trading. Every module takes the owner's capital amount (a shared sizing component, S5i).
-- Now: S6g (reclaim Postgres space by pruning the concluded movers100 intraday candles) done,
-  awaiting planner review. S6a to S6f reviews all PASSED (planner, 2026-11-27 and 2026-12-01).
-  Next: S7 (dashboard, scheduler, end-to-end test and the daily stock predictions / audit /
-  paper trading), which is why the headroom was wanted. No task is started without a prompt. 0.11 (remove the testing-laptop
+- Now: S7a (the offline daily stock prediction, paper trading and audit engine) in progress.
+  S6a to S6g reviews all PASSED (planner, 2026-11-27 to 2026-12-01); the S6g review confirmed
+  CI and compose-smoke green at 1c0cef0, the protected row counts unchanged and the one-time
+  VACUUM FULL recorded as a sanctioned owner-login use. S7 is split in two (owner,
+  2026-12-01): S7a is the engine built here, S7b the dashboard that reads it. No task is
+  started without a prompt. 0.11 (remove the testing-laptop
   dependency) stays planned for not before 2026-12-03.
 - Phase 1 plan (owner-confirmed 2026-11-21, updated 2026-11-22; one session per task): 1.0
   groundwork; 1.1 instruments and watchlist; 1.2 news feeds; 1.2b per-company news (Google
