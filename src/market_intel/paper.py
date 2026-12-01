@@ -280,13 +280,19 @@ def latest_prediction_date(conn: Any, horizon: int, on_or_before: date | None) -
     return conn.execute(sql, tuple(params)).fetchone()[0]
 
 
-def trading_calendar(conn: Any, universe: str, after: date, needed: int) -> list[date]:
+# The labels are built over the nifty500 definition of a special session, so the simulation
+# uses that one too whatever universe the baseline is drawn from: otherwise a Muhurat session
+# could put the simulated exit a day away from the label the audit reports.
+CALENDAR_UNIVERSE = "nifty500"
+
+
+def trading_calendar(conn: Any, after: date, needed: int) -> list[date]:
     """The regular trading days from ``after`` onwards, from the calendar index, leaving out
     the special sessions the labels also leave out."""
     from market_intel.candles import special_sessions
     from market_intel.features import NIFTY_KEY
 
-    special = set(special_sessions(conn, universe=universe, calendar_key=NIFTY_KEY))
+    special = set(special_sessions(conn, universe=CALENDAR_UNIVERSE, calendar_key=NIFTY_KEY))
     rows = conn.execute(
         "SELECT c.trade_date FROM candles_daily c JOIN instruments i ON i.id = c.instrument_id"
         " WHERE i.instrument_key = %s AND c.trade_date > %s ORDER BY c.trade_date LIMIT %s",
@@ -342,7 +348,7 @@ def run_paper(
     picks = candidates_for(conn, day, horizon, top)
     if not picks:
         raise PaperError(f"no prediction stored for {day} at horizon {horizon}")
-    calendar = trading_calendar(conn, universe, day, horizon)
+    calendar = trading_calendar(conn, day, horizon)
     if not calendar:
         raise PaperError(f"no trading day after {day} in candles_daily: nothing to enter on")
     entry_date = calendar[0]
