@@ -1396,6 +1396,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     pick.add_argument("--dry-run", action="store_true")
 
+    prune = sub.add_parser(
+        "prune-universe",
+        help="remove the intraday candles only this universe uses (never the protected ones)",
+    )
+    prune.add_argument("--name", required=True)
+    prune.add_argument(
+        "--dry-run", action="store_true", help="the default: report what would go, delete nothing"
+    )
+    prune.add_argument("--yes", action="store_true", help="actually delete; hard to undo")
+
     shown = sub.add_parser("report", help="the backtests stored so far")
     shown.add_argument("--limit", type=int, default=40)
 
@@ -1541,6 +1551,22 @@ def main(argv: list[str] | None = None) -> int:
                         history_before=args.history_before,
                         dry_run=args.dry_run,
                     )
+                    print("\n".join(plan.lines()))
+                elif args.group == "prune-universe":
+                    from market_intel import intraday_prune
+
+                    # Dry run unless --yes is passed, and --dry-run always wins over it: the
+                    # safe reading of an ambiguous command is the one that deletes nothing.
+                    try:
+                        plan = intraday_prune.run_prune(
+                            conn,
+                            name=args.name,
+                            dry_run=args.dry_run or not args.yes,
+                            progress=lambda m: print(f"  {m}", flush=True),
+                        )
+                    except intraday_prune.PruneRefused as exc:
+                        print(f"Refused: {exc}", file=sys.stderr)
+                        return 1
                     print("\n".join(plan.lines()))
                 elif args.group == "report":
                     from market_intel import intraday_run

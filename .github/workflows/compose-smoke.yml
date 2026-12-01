@@ -23,6 +23,7 @@ on:
       - "src/market_intel/intraday_backtest.py"
       - "src/market_intel/intraday_models.py"
       - "src/market_intel/intraday_run.py"
+      - "src/market_intel/intraday_prune.py"
       - "src/market_intel/universe.py"
       - "src/market_intel/mf.py"
       - "src/market_intel/mf_fetch.py"
@@ -68,6 +69,7 @@ on:
       - "src/market_intel/intraday_backtest.py"
       - "src/market_intel/intraday_models.py"
       - "src/market_intel/intraday_run.py"
+      - "src/market_intel/intraday_prune.py"
       - "src/market_intel/universe.py"
       - "src/market_intel/mf.py"
       - "src/market_intel/mf_fetch.py"
@@ -267,6 +269,71 @@ jobs:
           test -d data/features/intraday/nifty50/v1
           uv run python -m market_intel.intraday backtest --universe zzmovers --labels v2             --variant k15_b10 --capital 100000 | tee backtest_zz.txt
           grep -q "no_trading" backtest_zz.txt
+
+      # S6g: pruning a concluded universe's intraday candles. Both refusals are checked against
+      # the real universes; the delete is checked on a throwaway universe built from the
+      # protected one plus ONE stock of its own, whose candles are copied in for the purpose -
+      # so the step proves the protected members survive a real run, not just that it ran.
+      - name: "Intraday: prune a concluded universe on fake data"
+        env:
+          ALERT_DRY_RUN: "true"
+        run: |
+          ! uv run python -m market_intel.intraday prune-universe --name nifty50 2> prune_n50.txt
+          grep -q "protected universe" prune_n50.txt
+          ! uv run python -m market_intel.intraday prune-universe --name zzmovers 2> prune_zz.txt
+          grep -q "nothing of its own" prune_zz.txt
+          uv run python - <<'PY'
+          from market_intel.config import get_settings
+          from market_intel.db import postgres
+
+          with postgres.connect(get_settings().require("database")) as c:
+              src = c.execute(
+                  "SELECT instrument_id FROM universe_members WHERE universe = 'nifty50'"
+                  " ORDER BY instrument_id LIMIT 1"
+              ).fetchone()[0]
+              own = c.execute(
+                  "SELECT instrument_id FROM universe_members WHERE universe = 'nifty500'"
+                  " AND instrument_id NOT IN"
+                  " (SELECT instrument_id FROM universe_members WHERE universe = 'nifty50')"
+                  " ORDER BY instrument_id LIMIT 1"
+              ).fetchone()[0]
+              c.execute(
+                  "INSERT INTO candles_intraday (instrument_id, interval, ts, open, high, low,"
+                  " close, volume, oi, price_basis, source)"
+                  " SELECT %s, interval, ts, open, high, low, close, volume, oi, price_basis,"
+                  " source FROM candles_intraday WHERE instrument_id = %s"
+                  " ORDER BY ts LIMIT 500",
+                  (own, src),
+              )
+              c.execute(
+                  "INSERT INTO universe_members (universe, instrument_id, as_of)"
+                  " SELECT 'zzprune', instrument_id, as_of FROM universe_members"
+                  " WHERE universe = 'nifty50'"
+              )
+              c.execute(
+                  "INSERT INTO universe_members (universe, instrument_id, as_of)"
+                  " SELECT 'zzprune', %s, max(as_of) FROM universe_members"
+                  " WHERE universe = 'nifty50'",
+                  (own,),
+              )
+              kept = c.execute(
+                  "SELECT count(*) FROM candles_intraday WHERE instrument_id = %s", (src,)
+              ).fetchone()[0]
+              print(f"seeded: protected stock keeps {kept} bars")
+          PY
+          uv run python -m market_intel.intraday prune-universe --name zzprune | tee prune_dry.txt
+          grep -q "DRY RUN (nothing deleted)" prune_dry.txt
+          grep -q "1 instrument(s) belong to it and not to nifty50" prune_dry.txt
+          grep -q "candles_intraday rows to remove: 500" prune_dry.txt
+          grep -q "delete permission, tested and rolled back: yes" prune_dry.txt
+          grep -q "pass --yes" prune_dry.txt
+          uv run python -m market_intel.intraday prune-universe --name zzprune --dry-run --yes | tee prune_both.txt
+          grep -q "DRY RUN (nothing deleted)" prune_both.txt
+          uv run python -m market_intel.intraday prune-universe --name zzprune --yes | tee prune_go.txt
+          grep -q "deleted 500 row(s) from 1 instrument(s)" prune_go.txt
+          uv run python -m market_intel.intraday prune-universe --name zzprune --yes | tee prune_again.txt
+          grep -q "deleted 0 row(s)" prune_again.txt
+          uv run python -m market_intel.intraday check-leakage --sample 20
 
       # S3: walk-forward training, baselines after costs, SHAP, MLflow and the registry on the
       # same synthetic data (both fake sectors are small, so only the pooled model trains).
