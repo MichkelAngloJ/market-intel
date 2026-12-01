@@ -20,11 +20,12 @@ Last updated: 2026-12-01, HEAD a631814. Updated at the end of every task (see
   (AMFI NAV, ranking, "how sure" history stats, split calculator with minimums, keep/exit
   flags); S7 dashboard + scheduler + end-to-end test + daily stock predictions/audit/paper
   trading. Every module takes the owner's capital amount (a shared sizing component, S5i).
-- Now: S7a (the offline daily stock prediction, paper trading and audit engine) done,
-  awaiting planner review. S6a to S6g reviews all PASSED (planner, 2026-11-27 to 2026-12-01).
-  S7 is split in two (owner, 2026-12-01): S7a is the engine, S7b the dashboard (Streamlit +
-  FastAPI, all pages) that reads what S7a produces - that is next. No task is started without
-  a prompt. 0.11 (remove the testing-laptop
+- Now: S7b (the local dashboard: a read-only FastAPI backend and a Streamlit screen over the
+  engines that already exist) in progress. S6a to S7a reviews all PASSED (planner, 2026-11-27
+  to 2026-12-01); the S7a review confirmed CI and compose-smoke green at f9d7628, migration
+  0012 applied, nothing promoted to active, and endorsed the open(t+1) entry as a correction
+  to that task's prompt rather than a deviation. S7b is the last S7 piece. No task is started
+  without a prompt. 0.11 (remove the testing-laptop
   dependency) stays planned for not before 2026-12-03.
 - Phase 1 plan (owner-confirmed 2026-11-21, updated 2026-11-22; one session per task): 1.0
   groundwork; 1.1 instruments and watchlist; 1.2 news feeds; 1.2b per-company news (Google
