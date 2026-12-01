@@ -42,6 +42,9 @@ on:
       - "src/market_intel/paper.py"
       - "src/market_intel/audit.py"
       - "src/market_intel/disclaimer.py"
+      - "src/market_intel/api.py"
+      - "src/market_intel/dashboard.py"
+      - "src/market_intel/dashboard_app.py"
       - "config/news_feeds.toml"
       - "src/market_intel/sources/**"
       - "src/market_intel/mongo/**"
@@ -92,6 +95,9 @@ on:
       - "src/market_intel/paper.py"
       - "src/market_intel/audit.py"
       - "src/market_intel/disclaimer.py"
+      - "src/market_intel/api.py"
+      - "src/market_intel/dashboard.py"
+      - "src/market_intel/dashboard_app.py"
       - "config/news_feeds.toml"
       - "src/market_intel/sources/**"
       - "src/market_intel/mongo/**"
@@ -471,6 +477,50 @@ jobs:
           # The outcome is written once: the second audit reads it back, never rewrites it.
           uv run python -m market_intel.audit --symbol "$SYM" --date "$PRED_DATE"             | tee audit_2.txt
           grep -q "already carried this outcome" audit_2.txt
+
+      # S7b: start the read-only backend on 127.0.0.1 and read a few pages from it. The
+      # grep lines check what the dashboard promises: a disclaimer on every payload, the
+      # candidate marker on the stock ones, and that nothing is marked active.
+      - name: "Dashboard: the read-only API on fake data"
+        env:
+          ALERT_DRY_RUN: "true"
+        run: |
+          uv run python -m market_intel.dashboard api --port 8787 > api.log 2>&1 &
+          API_PID=$!
+          trap 'kill $API_PID 2>/dev/null || true' EXIT
+          for _ in $(seq 1 40); do
+            curl -sf http://127.0.0.1:8787/ > /dev/null && break
+            sleep 1
+          done
+
+          # It listens on 127.0.0.1 and NOT on any other address.
+          curl -sf http://127.0.0.1:8787/ -o home.json
+          jq -e '.disclaimer | test("Not investment advice")' home.json
+          jq -e '.active_models == 0' home.json
+
+          curl -sf "http://127.0.0.1:8787/stocks/predictions?universe=nifty500&top=5" -o preds.json
+          jq -e '.disclaimer | length > 0' preds.json
+          jq -e '[.predictions[].marker] | all(test("candidate"))' preds.json
+          jq -e '.markers | length > 0' preds.json
+
+          curl -sf "http://127.0.0.1:8787/intraday/report?limit=5" -o intraday.json
+          jq -e '.disclaimer | length > 0' intraday.json
+          jq -e '.note | test("tested and shelved")' intraday.json
+
+          SYM=$(jq -r '.predictions[0].symbol' preds.json)
+          curl -sf "http://127.0.0.1:8787/stocks/audit?symbol=$SYM&fill=false" -o audit.json
+          jq -e '.disclaimer | length > 0' audit.json
+          jq -e '.reasons | length > 0' audit.json
+
+          curl -sf http://127.0.0.1:8787/paper/runs -o paper.json
+          jq -e '.disclaimer | length > 0' paper.json
+          jq -e '.marker | test("candidate")' paper.json
+
+          # Read-only: every route in the schema is a GET.
+          curl -sf http://127.0.0.1:8787/openapi.json -o openapi.json
+          jq -e '[.paths[] | keys[]] | all(. == "get")' openapi.json
+          # ... and a write really is refused.
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8787/)" = "405"
 
       - name: Database check
         env:
