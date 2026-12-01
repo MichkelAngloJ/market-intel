@@ -520,3 +520,110 @@ mf_nav_chunks = Table(
     CheckConstraint("to_date >= from_date", name="date_order"),
     UniqueConstraint("from_date", "to_date", "source"),
 )
+
+
+# --- daily predictions, paper trading (0012, S7a) ------------------------------------------
+PAPER_TRADE_STATUSES = ("open", "closed")
+PREDICTION_SIGNALS = ("up", "down", "hold")
+
+# One stored prediction per stock, trading day, horizon and model. The primary key is the
+# dedupe rule: a second `predict daily` for the same day inserts nothing, which is what keeps
+# the MongoDB audit append-only (an audit is written only for a row that was really inserted).
+#
+# beats_baseline is copied from model_versions at prediction time, so a stored prediction
+# carries the honest marker even if the registry row is later retired. It is false for every
+# daily model today: they are candidates that do not beat an equal-weight baseline.
+daily_predictions = Table(
+    "daily_predictions",
+    metadata,
+    Column("instrument_id", BigInteger, ForeignKey("instruments.id"), nullable=False),
+    Column("trade_date", Date, nullable=False),  # the day whose features were used
+    Column("horizon_days", Integer, nullable=False),
+    Column("model_name", Text, nullable=False),
+    Column("model_version", Integer, nullable=False),
+    Column("prediction_time", TIMESTAMPTZ, nullable=False),  # 08:30 IST the next weekday
+    Column("feature_version", Text, nullable=False),
+    Column("p_up", Float, nullable=False),  # P(up over the horizon), 0..1
+    Column("predicted_return", Float),  # the regressor's forward return, NULL if not run
+    Column("signal", Text, nullable=False),
+    Column("rank", Integer, nullable=False),  # 1 = highest p_up that day
+    Column("beats_baseline", Boolean, nullable=False),
+    Column("model_status", Text, nullable=False),  # candidate / active / retired, as stored
+    Column("audit_id", Text, nullable=False),  # prediction_audit.prediction_id in MongoDB
+    Column("created_at", TIMESTAMPTZ, nullable=False, server_default=NOW),
+    PrimaryKeyConstraint("instrument_id", "trade_date", "horizon_days", "model_name"),
+    CheckConstraint("p_up >= 0 AND p_up <= 1", name="p_up_range"),
+    CheckConstraint("rank >= 1", name="rank_positive"),
+    CheckConstraint("horizon_days > 0", name="horizon_positive"),
+    CheckConstraint(_in("signal", PREDICTION_SIGNALS), name="signal"),
+    CheckConstraint(_in("model_status", MODEL_STATUSES), name="model_status"),
+    Index(None, "trade_date", "horizon_days", "rank"),
+)
+
+# One row per paper-trading run: a SIMULATION of what the top-ranked predictions of one day
+# would have done, after every charge, next to the equal-weight baseline over the same window.
+# No order is ever placed; nothing here reaches a broker.
+paper_runs = Table(
+    "paper_runs",
+    metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column("trade_date", Date, nullable=False),  # the prediction day
+    Column("horizon_days", Integer, nullable=False),
+    Column("universe", Text, nullable=False),
+    Column("capital", Numeric(16, 2), nullable=False),
+    Column("top_k", Integer, nullable=False),
+    Column("trades", Integer, nullable=False),
+    Column("open_trades", Integer, nullable=False),  # the horizon has not elapsed yet
+    Column("gross_profit", Numeric(16, 2), nullable=False),
+    Column("costs_paid", Numeric(16, 2), nullable=False),
+    Column("net_profit", Numeric(16, 2), nullable=False),  # after EVERY charge
+    Column("net_return_pct", Float, nullable=False),  # net profit over the capital deployed
+    Column("baseline_return_pct", Float),  # equal weight over the universe, same window
+    Column("params", JSONB, nullable=False),
+    Column("created_at", TIMESTAMPTZ, nullable=False, server_default=NOW),
+    CheckConstraint("capital > 0", name="capital_positive"),
+    CheckConstraint("top_k >= 1", name="top_k_positive"),
+    CheckConstraint("trades >= 0 AND open_trades >= 0", name="counts"),
+    CheckConstraint("horizon_days > 0", name="horizon_positive"),
+    Index(None, "trade_date", "horizon_days"),
+)
+
+# Every simulated position of a run, so a run can be checked trade by trade. A trade whose
+# horizon has not elapsed is `open`: it has no exit price and no profit yet.
+paper_trades = Table(
+    "paper_trades",
+    metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column("run_id", BigInteger, ForeignKey("paper_runs.id", ondelete="CASCADE"), nullable=False),
+    Column("instrument_id", BigInteger, ForeignKey("instruments.id"), nullable=False),
+    Column("trade_date", Date, nullable=False),  # the prediction day
+    Column("side", Text, nullable=False),  # long only for now
+    Column("rank", Integer, nullable=False),
+    Column("p_up", Float, nullable=False),
+    Column("entry_date", Date, nullable=False),
+    Column("entry_price", PRICE, nullable=False),
+    Column("exit_date", Date),  # NULL while the trade is open
+    Column("exit_price", PRICE),
+    Column("quantity", Integer, nullable=False),
+    Column("allocated", Numeric(16, 2), nullable=False),  # the slice of capital it was given
+    Column("slippage_bps", Float, nullable=False),
+    Column("gross_profit", Numeric(16, 2)),  # NULL while open
+    Column("costs", Numeric(16, 2)),
+    Column("net_profit", Numeric(16, 2)),
+    Column("net_return_pct", Float),
+    Column("baseline_return_pct", Float),  # the equal-weight universe over the same window
+    Column("status", Text, nullable=False),
+    Column("audit_id", Text, nullable=False),  # the prediction this trade came from
+    CheckConstraint(_in("side", ("long", "short")), name="side"),
+    CheckConstraint(_in("status", PAPER_TRADE_STATUSES), name="status"),
+    CheckConstraint("quantity > 0", name="quantity_positive"),
+    CheckConstraint("rank >= 1", name="rank_positive"),
+    CheckConstraint(
+        "(status = 'open') = (exit_date IS NULL)"
+        " AND (exit_date IS NULL) = (exit_price IS NULL)"
+        " AND (exit_date IS NULL) = (net_profit IS NULL)",
+        name="open_has_no_exit",
+    ),
+    Index(None, "run_id", "rank"),
+    UniqueConstraint("run_id", "instrument_id"),
+)

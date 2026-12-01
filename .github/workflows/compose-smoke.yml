@@ -38,6 +38,10 @@ on:
       - "src/market_intel/evaluation.py"
       - "src/market_intel/costs.py"
       - "src/market_intel/explain.py"
+      - "src/market_intel/predict.py"
+      - "src/market_intel/paper.py"
+      - "src/market_intel/audit.py"
+      - "src/market_intel/disclaimer.py"
       - "config/news_feeds.toml"
       - "src/market_intel/sources/**"
       - "src/market_intel/mongo/**"
@@ -84,6 +88,10 @@ on:
       - "src/market_intel/evaluation.py"
       - "src/market_intel/costs.py"
       - "src/market_intel/explain.py"
+      - "src/market_intel/predict.py"
+      - "src/market_intel/paper.py"
+      - "src/market_intel/audit.py"
+      - "src/market_intel/disclaimer.py"
       - "config/news_feeds.toml"
       - "src/market_intel/sources/**"
       - "src/market_intel/mongo/**"
@@ -409,6 +417,60 @@ jobs:
         run: |
           uv run python -m market_intel.models train --horizon 21
           uv run python -m market_intel.models report
+
+      # S7a: the whole offline daily engine end to end on the SYNTHETIC data above -
+      # predict -> paper run -> audit - asserting the candidate marker, the disclaimer and
+      # that the audit really joins prediction -> reasons -> outcome. A date well before the
+      # last one is used so the 21-day horizon has actually elapsed.
+      - name: "Stocks: predict, paper trade and audit on fake data"
+        env:
+          ALERT_DRY_RUN: "true"
+        run: |
+          PRED_DATE=$(uv run python -c "
+          from market_intel.config import get_settings
+          from market_intel.db import postgres
+          with postgres.connect(get_settings().require('database')) as c:
+              print(c.execute('SELECT max(trade_date) - 60 FROM features_daily').fetchone()[0])
+          ")
+          echo "prediction date: $PRED_DATE"
+
+          # An unknown universe is refused, and nothing is stored.
+          ! uv run python -m market_intel.predict daily --universe zznouniverse
+
+          uv run python -m market_intel.predict daily --universe nifty500             --date "$PRED_DATE" | tee predict.txt
+          grep -q "Daily predictions - nifty500" predict.txt
+          grep -q "Model status: candidate" predict.txt
+          grep -q "These are model outputs, not advice" predict.txt
+          grep -qi "not investment advice" predict.txt
+
+          # The day is already predicted: a second run stores nothing, so the append-only
+          # audit gets no second record.
+          uv run python -m market_intel.predict daily --universe nifty500             --date "$PRED_DATE" | tee predict_2.txt
+          grep -q "0 stored" predict_2.txt
+
+          SYM=$(awk '$1 == "1" {print $2; exit}' predict.txt)
+          echo "top-ranked symbol: $SYM"
+
+          uv run python -m market_intel.paper run --universe nifty500 --date "$PRED_DATE"             --capital 500000 --top 3 | tee paper.txt
+          grep -q "Paper run - nifty500" paper.txt
+          grep -q "AFTER COSTS" paper.txt
+          grep -q "charges and slippage" paper.txt
+          grep -q "equal-weight baseline" paper.txt
+          grep -qi "no order was placed" paper.txt
+          grep -qi "not investment advice" paper.txt
+
+          uv run python -m market_intel.audit --symbol "$SYM" --date "$PRED_DATE" | tee audit.txt
+          grep -q "Audit - $SYM" audit.txt
+          grep -q "Why (the model's reasons" audit.txt
+          grep -q "Outcome: the stock went" audit.txt
+          grep -q "on the direction" audit.txt
+          grep -q "Paper trades from this prediction" audit.txt
+          grep -q "Model status: candidate" audit.txt
+          grep -qi "not investment advice" audit.txt
+
+          # The outcome is written once: the second audit reads it back, never rewrites it.
+          uv run python -m market_intel.audit --symbol "$SYM" --date "$PRED_DATE"             | tee audit_2.txt
+          grep -q "already carried this outcome" audit_2.txt
 
       - name: Database check
         env:
