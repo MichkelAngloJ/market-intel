@@ -1505,6 +1505,93 @@ registry).
   holdout, the biases (survivorship from today's Nifty 500; raw prices), the thin-data and
   pooled-fallback warnings, and "Beats the baselines after costs: yes/no" in plain words.
 
+## Daily predictions, paper trading and the audit trail
+
+Sprint S7a (decision 2026-12-01). The offline engine the dashboard (S7b) reads. Three
+commands, three modules: `market_intel.predict`, `market_intel.paper`, `market_intel.audit`.
+Nothing here trains a model, promotes one, touches the internet or places an order.
+
+**Why a prediction is stored twice.** A prediction has two halves that belong in different
+places. The *what* - which stock, which day, what probability, what rank - is a row in
+Postgres (`daily_predictions`), because that is what the dashboard sorts and what paper
+trading joins to. The *why* - every feature value used, the SHAP contributions as sentences,
+and the news items that fed the news features - is a document in MongoDB
+(`prediction_audit`), because it is a nested snapshot nobody queries by column. That
+collection already existed from phase 0 with its validator, its unique index and its
+append-only writer, so S7a added **no new audit table**: it filled in the collection that was
+built for exactly this. `daily_predictions.audit_id` is the link.
+
+**Append-only, enforced three ways.** `market_intel.mongo.audit` is the only code that writes
+an audit: `record_prediction` inserts once, `record_outcome` fills the outcome once by
+matching only a still-pending record, and there is deliberately no function that changes or
+deletes one. The app role `mi_app_rw` has no remove right on the collection, so a delete is
+refused by the database and not merely by convention. And the engine never asks it to write
+twice: `predict daily` inserts the Postgres row first with `ON CONFLICT DO NOTHING` and
+writes the audit **only if that insert really happened**, both inside one transaction. A
+second run of the same day therefore stores nothing at all. The alternative - upserting the
+prediction - would have meant either rewriting an audit or orphaning one, and neither is
+honest.
+
+**Which model scores which stock.** The registry holds one trained model per sector plus a
+pooled fallback. A stock is scored by its own sector's newest non-retired version if one was
+trained, and by the pooled model otherwise - a sector with too little history never got its
+own model. The booster is loaded from the file `models train` saved under `DATA_DIR/models`;
+the registry row alone cannot score anything, and a missing file is an error rather than a
+silent fallback. The SHAP contributions come from LightGBM's own TreeSHAP
+(`pred_contrib=True`) and are turned into sentences by the existing `explain` templates, so
+the reasons in an audit are the same sentences the model card uses.
+
+**The ranking is reproducible.** Stocks are ordered by P(up) descending with ties broken by
+symbol, so two runs of the same day produce the same ranks. Nothing about the ordering
+depends on dictionary order or on how the rows came back from the database.
+
+**The honesty marker travels with the prediction.** `beats_baseline` is copied from
+`model_versions` into every stored row at prediction time rather than looked up later, so an
+old prediction keeps saying what was true when it was made even if the registry row is
+retired afterwards. Every printed table ends with the marker, a line saying these are model
+outputs and not advice, and the project disclaimer. The daily models do not beat an
+equal-weight baseline, and no output is allowed to imply otherwise.
+
+### Paper trading: a simulation with the costs in it
+
+**The entry is the next day's open, not the prediction day's close.** The prediction is made
+at 08:30 IST on the weekday after the trading day whose features it used, so the close of
+that trading day is already history: entering at it would be buying in the past. A trade
+enters at `open(t+1)` and exits at `close(t+h)` - exactly the window `labels_daily` measures -
+so the simulated trade and the realised outcome in the audit always describe the same window,
+and the backtests from S3 and S5i use the same convention.
+
+**Sizing comes from the shared component.** The capital is split evenly over the positions and
+`sizing.shares_for_amount` buys whole shares; a slice too small for one share produces no
+trade rather than a rounded-up one, because a position that could not exist must not appear
+in a result.
+
+**Both legs pay.** `costs.CostModel` (delivery) charges brokerage, STT, the exchange and SEBI
+charges, stamp duty, GST, the DP charge on the sell, and slippage chosen from the stock's own
+20-day traded value. A gross result is never reported on its own: the line that matters is
+`AFTER COSTS`. This is the same lesson intraday learned in S5i, where a strategy that looked
+profitable before charges was not one after them.
+
+**The baseline is printed twice on purpose.** The equal-weight return of the whole universe
+over the same window is the yardstick. It is stored gross - the baseline pays no charges,
+which flatters it - and printed a second time charged the run's own cost rate, so the
+comparison can be read either way without either side being quietly favoured. A window where
+the run wins proves nothing about the next one, and the report says so in those words.
+
+**An unfinished horizon is not a result.** A trade whose exit day has not arrived is stored
+`open` with no exit price and no profit, left out of the run's return, and a database check
+constraint - not just the code - makes "open" and "has a result" mutually exclusive.
+
+### The audit trail
+
+`audit --symbol SYM` joins the three stores in one view: the prediction from Postgres, the
+reasons and news from the MongoDB record, the realised forward return from `labels_daily`,
+and any paper trades that came from it. While the horizon has not elapsed it says "outcome
+pending" and names the reason when the label was excluded (a split, a gap or a special
+session in the window). Once it has, it fills the outcome into the audit exactly once and
+says plainly whether the model was right or wrong on the direction - a wrong call is reported
+as a wrong call. `--no-fill` reads without writing anything at all.
+
 ## Health check
 
 `uv run python -m market_intel.health` runs every check and prints `STATUS | CHECK | MESSAGE`;

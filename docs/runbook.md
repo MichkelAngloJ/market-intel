@@ -465,6 +465,73 @@ normal: their future isn't known yet).
 day, and the features that changed; the cause is a feature that looks ahead. Fix the feature in
 `build_features` (a code task) and run the test again.
 
+## Daily stock predictions, paper trading and the audit (S7a)
+
+How it works: [architecture](architecture.md#daily-predictions-paper-trading-and-the-audit-trail).
+
+Everything here is **offline**: it reads the stored candles, features, labels and models. No
+Upstox login, no token, no internet. Nothing is ever ordered, and no model is promoted.
+
+| Task | Command |
+|---|---|
+| Predict today's stocks (Nifty 50, 21 trading days) | `uv run python -m market_intel.predict daily` |
+| Predict another universe, or the watchlist | `uv run python -m market_intel.predict daily --universe nifty500`, `--watchlist` |
+| Predict as of an earlier day | `uv run python -m market_intel.predict daily --date YYYY-MM-DD` |
+| Paper trade the top 10 with Rs 10,00,000 | `uv run python -m market_intel.paper run` |
+| Paper trade with your own capital | `uv run python -m market_intel.paper run --capital 250000 --top 5` |
+| See a run without storing it | `uv run python -m market_intel.paper run --dry-run` |
+| Why one prediction, and how it turned out | `uv run python -m market_intel.audit --symbol TCS` |
+| The same for one stored prediction | `uv run python -m market_intel.audit --id <audit id>` |
+
+**The capital is yours to set.** `--capital` is the whole amount the run may deploy; it is
+split evenly over `--top` positions, and each position buys whole shares only. A slice too
+small for one share is not traded at all rather than rounded up. The default is Rs 10,00,000
+over 10 positions, which is a number to change, not a recommendation.
+
+**Order each day:** candles, `features build`, `features labels`, then `predict daily`, then
+`paper run`. `predict daily` uses the latest trading day that has features on or before the
+date you give.
+
+**Running it twice changes nothing.** The primary key of `daily_predictions` is the dedupe
+rule, so a second run of the same day stores nothing and the report says `0 stored`. That is
+also what keeps the audit append-only: an audit record is written only for a row that was
+really inserted.
+
+**What "candidate" means on every line.** Each printed and stored prediction carries the
+model's `beats_baseline` flag, copied from `model_versions` at prediction time. For every
+daily model today it is false: they are candidates that do **not** beat an equal-weight
+baseline (about 11.2%/yr against about 17.8%). A few sector models did beat it in
+walk-forward, and they still say "candidate ... but is not active", because only the owner
+promotes a model and nothing has been promoted. No output of these three commands is advice.
+
+**Paper trading is a simulation.** It enters at the **open of the next trading day**, not at
+the close of the prediction day: the prediction is made at 08:30 IST the morning after, so
+that close is already history and buying at it would be trading in the past. It exits at the
+close of the horizon's last day, which is exactly the window `labels_daily` measures, so a
+simulated trade and the audit's realised outcome always describe the same window. Both legs
+pay brokerage, STT, exchange and SEBI charges, stamp duty, GST, the DP charge and slippage.
+A trade whose horizon has not elapsed is stored `open`: no exit price, no profit.
+
+**Reading a paper run.** `AFTER COSTS` is the only result line that matters. The equal-weight
+baseline is printed twice: once gross (the baseline pays no charges, which favours it) and
+once charged this run's own cost rate, so the two can be compared fairly. One window proves
+nothing about the next, and the report says so.
+
+**The audit never rewrites anything.** It reads the append-only MongoDB record written at
+prediction time and shows the model, the SHAP reasons in plain words, the news items that fed
+the news features, and the realised outcome from `labels_daily`. The one thing it may add is
+the outcome, exactly once; a second run says "already carried this outcome". `--no-fill`
+reads without even that. If you want only to read, use `--no-fill`.
+
+**Common cases.**
+
+- `no stored 21-day prediction for SYM`: run `predict daily` for a day that stock had features
+  on, or pass `--date`.
+- `outcome pending`: the horizon has not elapsed, or the label was excluded (a split, a gap or
+  a special session in the window); the reason is printed.
+- `model file missing`: the booster under `DATA_DIR/models` is gone. Retrain with
+  `models train`, or restore the folder; the registry row alone is not enough to score.
+
 ## Intraday data, features and labels
 
 How it works: [architecture](architecture.md#intraday-data-features-and-labels).

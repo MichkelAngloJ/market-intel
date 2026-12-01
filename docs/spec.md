@@ -248,6 +248,13 @@ Decision 2026-11-22:
 - Dummy trades from signals with realistic fees and slippage; no real orders.
 - Per model, sector and horizon: hit rate, precision/recall, profit after costs, max
   drawdown, Sharpe, vs buy-and-hold, calibration. A rolling-window view shows accuracy decay.
+- Built for daily stocks in S7a (`paper run`): the top-ranked stored predictions of one day,
+  sized from the owner's capital, entering at the open of the next trading day and exiting at
+  the close of the horizon - the same window the labels measure, so a simulated trade and its
+  realised outcome always agree. Both legs pay every charge and slippage, and the result is
+  shown next to the equal-weight baseline, gross and charged the same cost rate. A trade
+  whose horizon has not elapsed is `open` and claims no result. It is a simulation: no order
+  is placed, and no broker is ever contacted.
 
 ## Online learning
 
@@ -267,6 +274,13 @@ Decision 2026-11-22:
   - the actual outcome and error, filled in later
 - Structured JSON logs for ingestion, training, errors, token expiry and rate-limit hits.
 - Audit page: open any prediction, see why it was made and whether it was right.
+- Built in S7a: `predict daily` writes the audit record (the append-only MongoDB collection
+  from phase 0, which needed no new table), and `audit --symbol SYM` shows the model, the
+  SHAP reasons in plain words, the news it used and the realised outcome - or "outcome
+  pending" while the horizon has not elapsed. The outcome is added once and never rewritten;
+  a wrong call is reported as a wrong call. Every prediction stored and printed carries the
+  model's `beats_baseline` marker, and the daily models are candidates that do not beat an
+  equal-weight baseline.
 
 ## Safety and regulation
 

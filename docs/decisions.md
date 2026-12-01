@@ -475,3 +475,22 @@
   difference must be exact. Space is only freed after a vacuum that needs spare room.
 - Reason (owner): Intraday cash equity is concluded; free the database headroom before more
   modules (S7) add data.
+
+## 2026-12-01 - Daily stock prediction, paper trading and the audit trail (engine)
+
+- Decision: Add an offline daily-stock engine on the existing candidate models and data - a
+  `predict` command that stores a dated, ranked prediction per stock with its SHAP reasons and
+  the news it used; a `paper` command that simulates trades sized from the owner's capital,
+  after costs, and records the result against the equal-weight baseline; and an append-only
+  audit that ties each prediction to its reasons and its realised outcome. New tables in
+  migration 0012. Every prediction is marked a candidate that does not beat the baseline and
+  carries the disclaimer; nothing is promoted to active and no orders are ever placed. The
+  dashboard (S7b) reads these.
+- Concern (planner): These are investment-advice-shaped and the daily models do not beat an
+  equal-weight baseline, so the candidate marker, the baseline comparison and the disclaimer
+  must be present on every output and paper trading must stay an explicit simulation. Costs
+  must be applied to the paper P&L or it will flatter the result, the same way intraday did
+  before costs.
+- Reason (owner): Priority-3 stocks need daily predictions, an audit of why and how they
+  turned out, and paper trading to see how they would have done - shown honestly, never as
+  advice.
