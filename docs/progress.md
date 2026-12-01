@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-01, HEAD 119c3d0. Updated at the end of every task (see
+Last updated: 2026-12-01, HEAD a4c6461. Updated at the end of every task (see
 [CLAUDE.md](../CLAUDE.md)).
 
 ## Current
@@ -20,12 +20,11 @@ Last updated: 2026-12-01, HEAD 119c3d0. Updated at the end of every task (see
   (AMFI NAV, ranking, "how sure" history stats, split calculator with minimums, keep/exit
   flags); S7 dashboard + scheduler + end-to-end test + daily stock predictions/audit/paper
   trading. Every module takes the owner's capital amount (a shared sizing component, S5i).
-- Now: S7a (the offline daily stock prediction, paper trading and audit engine) in progress.
-  S6a to S6g reviews all PASSED (planner, 2026-11-27 to 2026-12-01); the S6g review confirmed
-  CI and compose-smoke green at 1c0cef0, the protected row counts unchanged and the one-time
-  VACUUM FULL recorded as a sanctioned owner-login use. S7 is split in two (owner,
-  2026-12-01): S7a is the engine built here, S7b the dashboard that reads it. No task is
-  started without a prompt. 0.11 (remove the testing-laptop
+- Now: S7a (the offline daily stock prediction, paper trading and audit engine) done,
+  awaiting planner review. S6a to S6g reviews all PASSED (planner, 2026-11-27 to 2026-12-01).
+  S7 is split in two (owner, 2026-12-01): S7a is the engine, S7b the dashboard (Streamlit +
+  FastAPI, all pages) that reads what S7a produces - that is next. No task is started without
+  a prompt. 0.11 (remove the testing-laptop
   dependency) stays planned for not before 2026-12-03.
 - Phase 1 plan (owner-confirmed 2026-11-21, updated 2026-11-22; one session per task): 1.0
   groundwork; 1.1 instruments and watchlist; 1.2 news feeds; 1.2b per-company news (Google
@@ -222,6 +221,7 @@ Last updated: 2026-12-01, HEAD 119c3d0. Updated at the end of every task (see
 | S6d | done 2026-11-27 (HEAD 0860459) | passed (planner, 2026-12-01) | The DEFAULT lumpsum window now has to contain a real fall. It is anchored on the most recent decline of 20% or more in the market reference (the 37% fall of 2020) and stretched back as far as every ranked fund allows: 2020-01-03 to 2026-11-25, 387 funds ranked. The 75 funds that were not reporting through it are NAMED as untested in a downturn, not dropped. `--common-years N` (now warning when the window asked for holds no fall) and `--allow-calm-window` remain as deliberate escapes, and a reference with no decline falls back to the longest shared window with a loud notice rather than failing. No migration, nothing stored |
 | S6e | done 2026-11-28 (HEAD c2f3afe) | passed (planner, 2026-12-01) | One downturn-evidence signal both ranking commands print from, so neither can grow a notice the other lacks. A window is flagged when it holds no decline of 20% or more, and separately when it is under the three-year floor; either way it is still ranked, never refused, and the warning names the `--common-years` (ranking) or `--min-history` (plan) number that reaches the next fall further back. `mf sip` keeps the horizon window on purpose. No migration, nothing stored |
 | S6f | done 2026-11-28 (HEAD 7b53878) | passed (planner, 2026-12-01) | The no-fall notice takes its VOLUME from how surprising the state is, so a warning that fires on nearly every run stops reading as noise. A plan measured over its own horizon gets a calm `note:`; a ranking where a fall-anchored default was left behind on purpose keeps the loud `!!`. The words after the marker come from one shared constant and are byte-identical either way. The three-year floor warning stays loud everywhere. No migration, nothing stored |
+| S7a | done 2026-12-01 (HEAD a4c6461) | awaiting planner review | The offline daily stock engine. `predict daily` scores a universe with each stock's sector model (pooled fallback), ranks it by P(up) and stores it twice: the ranked row in Postgres `daily_predictions` and the append-only WHY - every feature value, the SHAP reasons as sentences, the news items - in the MongoDB `prediction_audit` collection that already existed, so no audit table was added. `paper run` simulates the top-ranked ones from the owner's capital, entering at open(t+1) and exiting at close(t+h) - the window the labels measure - after every charge and slippage, next to the equal-weight baseline. `audit` joins prediction, reasons, news, realised outcome and any paper trade, and fills the outcome exactly once. Migration 0012 (three tables). Nothing promoted, no order placed, every output carries the candidate marker and the disclaimer |
 | S6g | done 2026-12-01 (HEAD 119c3d0) | awaiting planner review | Postgres headroom reclaimed. `intraday prune-universe` computes the instruments a named universe has and `nifty50` does not (index, VIX and sector instruments are protected too, though no universe lists them), refuses rather than guess, and deletes one instrument per explicit transaction so it is resumable. 47,752,568 1-minute rows of the concluded movers100 experiment removed; every protected row count identical; the evidence - backtest_runs, backtest_trades, model_versions, MLflow, Parquet and universe_members - untouched. `VACUUM FULL` then took the database from 15,079.8 MB to 5,628.1 MB, 73.6% to 27.5% of the configured cap. No migration |
 | 1.3 | planned (now part of S1) | – | Upstox login and token |
 | 1.4 | planned | – | Daily candles with gap detection and backfill |
@@ -243,6 +243,13 @@ Last updated: 2026-12-01, HEAD 119c3d0. Updated at the end of every task (see
   taken before manifests existed; it has no manifest and leaves with the 7-per-kind rotation.
 - Testing laptop (`restricted`): unchanged, on the cloud databases (migration 0003, MongoDB
   collections set up).
+- S7a (2026-12-01): local Postgres at migration 0012 (three new tables: daily_predictions,
+  paper_runs, paper_trades). Predictions were produced for two days of the nifty50 universe,
+  one paper run was simulated and the audits of both days exist; the MongoDB prediction_audit
+  collection now holds those records, two of them with their outcome filled. No model is
+  active (0 rows with status 'active'), and backtest_runs (42), model_versions (42) and
+  universe_members (654) are unchanged. The databases hold predictions now, so a restore
+  brings them back; nothing of this is in the repo.
 - S6g (2026-12-01): local Postgres unchanged at migration 0011, but much smaller.
   candles_intraday went from 76,101,575 rows (13,750.7 MB) to 28,349,007 (4,299.9 MB) and the
   database from 15,079.8 MB to 5,628.1 MB: 73.6% -> 27.5% of the 20,480 MB configured cap. The
@@ -423,6 +430,19 @@ Last updated: 2026-12-01, HEAD 119c3d0. Updated at the end of every task (see
 
 ## Carry-forward items
 
+- The paper simulation enters at the **open of the next trading day**, not at the close of
+  the prediction day as the S7a prompt's method step 4 said. The prediction is made at 08:30
+  IST the morning after, so that close is already history and entering at it would be trading
+  in the past; open(t+1) -> close(t+h) is also exactly the window `labels_daily` measures, so
+  a simulated trade and the audit's realised outcome always agree. Flagged for the planner.
+- The stock-prediction audit reuses the MongoDB `prediction_audit` collection from phase 0, so
+  migration 0012 added NO audit table. Its horizon enum speaks in months, so 21/63/126 trading
+  days map to 1M/3M/6M; a new daily horizon would need that mapping extended.
+- `predict daily` is idempotent by design: the primary key is the dedupe rule and the audit is
+  written only for a row that was really inserted. To re-predict a day differently you would
+  have to decide what happens to the audit first - do not add an upsert without that decision.
+- Scoring needs the booster FILES under `DATA_DIR/models`, not just the model_versions row. A
+  restored database without that folder cannot predict; retrain or restore the folder.
 - The movers100 1-minute candles are GONE (S6g, owner-approved). Re-download with
   `uv run python -m market_intel.candles intraday --universe movers100 --from 2022-01-01`
   (~98 min, needs an Upstox login) before any intraday command for those stocks. The universe
