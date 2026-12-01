@@ -20,9 +20,8 @@ Last updated: 2026-11-28, HEAD 7b53878. Updated at the end of every task (see
   (AMFI NAV, ranking, "how sure" history stats, split calculator with minimums, keep/exit
   flags); S7 dashboard + scheduler + end-to-end test + daily stock predictions/audit/paper
   trading. Every module takes the owner's capital amount (a shared sizing component, S5i).
-- Now: S6f (severity-by-surprise for the no-fall warning) done, awaiting planner review,
-  together with S6d and S6e. S6a, S6b and S6c reviews all PASSED (planner,
-  2026-11-27). 0.11 (remove the testing-laptop
+- Now: S6g (reclaim Postgres space by pruning the concluded movers100 intraday candles) in
+  progress. S6a to S6f reviews all PASSED (planner, 2026-11-27 and 2026-12-01). 0.11 (remove the testing-laptop
   dependency) stays planned for not before 2026-12-03.
 - Phase 1 plan (owner-confirmed 2026-11-21, updated 2026-11-22; one session per task): 1.0
   groundwork; 1.1 instruments and watchlist; 1.2 news feeds; 1.2b per-company news (Google
@@ -48,6 +47,13 @@ Last updated: 2026-11-28, HEAD 7b53878. Updated at the end of every task (see
   limits 2 connections, full mode 2000 instruments; minute and hour candles from Jan 2022 (1
   to 15 minute intervals: at most 1 month per request); daily from Jan 2000 (1 decade per
   request).
+- S6d, S6e and S6f review (planner, 2026-12-01): passed. Verified at tip c5d7f1c: CI green
+  at the tip, compose-smoke green at d62145c; zero old-test edits; no data, model or log files
+  tracked; no migration. Note carried forward from S6f: the no-fall warning for a SIP measured
+  over its OWN horizon is a calm `note:`, and the owner is told to pass `--min-history 7` or
+  more for a SIP window that reaches the 2020 fall. Finding to act on, which becomes S6g:
+  Postgres is at 73.6% of its configured limit and most of that is the concluded movers100
+  1-minute candles.
 - S6c review (planner, 2026-11-27): passed. Verified at HEAD 71c0ccd: CI green at the tip,
   compose-smoke green at 587c43c (the two commits after it are docs only); privacy clean; no
   old test weakened (38 new tests). Three bugs were found and fixed inside the task: every
@@ -209,9 +215,9 @@ Last updated: 2026-11-28, HEAD 7b53878. Updated at the end of every task (see
 | S6a | done 2026-11-27 (HEAD d35852c) | awaiting planner review | Mutual funds, the data and evidence half. Official AMFI NAV (NAVAll.txt and the 90-day history report, both verified live and parsed by their own header because their column orders differ); migration 0011 (mf_schemes, mf_nav, mf_nav_chunks); a resumable, polite backfill; and a per-fund stats engine (rolling returns, CAGR, volatility, drawdown, fall-and-recovery distributions, category percentiles) with a disclaimer and a survivorship note on every output |
 | S6b | done 2026-11-27 (HEAD 17f4d2d) | awaiting planner review | Mutual funds, the decision half, offline and storing nothing. `mf lumpsum` (a ranking on three historical measures at once, inside a measured risk band), `mf sip` (a split across fund houses with each scheme's minimum, and the best/median/worst of that exact plan over every rolling window, with a plain stop rule) and `mf keep-or-exit` (what this fund and its whole category did after falls of the same depth, against the owner's horizon). The minimum-history rule - rank at 5 years, flag 3 to 5, refuse under 3 - is shared by all three and printed on every output. No migration |
 | S6c | done 2026-11-27 (HEAD 02d1fe9) | awaiting planner review | The lumpsum ranking made comparable. The headline rank is computed over ONE window every ranked fund covers (`--common-years` demands a longer one; stale funds are dropped first so a dead fund cannot drag its end back). Each fund carries a survived-a-fall or untested-in-a-downturn flag, measured against a broad reference built from the sixty longest-lived funds held, which finds the 2011 and 2020 declines. Every spread is reported over non-overlapping windows as well as overlapping ones. No migration, nothing stored |
-| S6d | done 2026-11-27 (HEAD 0860459) | awaiting planner review | The DEFAULT lumpsum window now has to contain a real fall. It is anchored on the most recent decline of 20% or more in the market reference (the 37% fall of 2020) and stretched back as far as every ranked fund allows: 2020-01-03 to 2026-11-25, 387 funds ranked. The 75 funds that were not reporting through it are NAMED as untested in a downturn, not dropped. `--common-years N` (now warning when the window asked for holds no fall) and `--allow-calm-window` remain as deliberate escapes, and a reference with no decline falls back to the longest shared window with a loud notice rather than failing. No migration, nothing stored |
-| S6e | done 2026-11-28 (HEAD c2f3afe) | awaiting planner review | One downturn-evidence signal both ranking commands print from, so neither can grow a notice the other lacks. A window is flagged when it holds no decline of 20% or more, and separately when it is under the three-year floor; either way it is still ranked, never refused, and the warning names the `--common-years` (ranking) or `--min-history` (plan) number that reaches the next fall further back. `mf sip` keeps the horizon window on purpose. No migration, nothing stored |
-| S6f | done 2026-11-28 (HEAD 7b53878) | awaiting planner review | The no-fall notice takes its VOLUME from how surprising the state is, so a warning that fires on nearly every run stops reading as noise. A plan measured over its own horizon gets a calm `note:`; a ranking where a fall-anchored default was left behind on purpose keeps the loud `!!`. The words after the marker come from one shared constant and are byte-identical either way. The three-year floor warning stays loud everywhere. No migration, nothing stored |
+| S6d | done 2026-11-27 (HEAD 0860459) | passed (planner, 2026-12-01) | The DEFAULT lumpsum window now has to contain a real fall. It is anchored on the most recent decline of 20% or more in the market reference (the 37% fall of 2020) and stretched back as far as every ranked fund allows: 2020-01-03 to 2026-11-25, 387 funds ranked. The 75 funds that were not reporting through it are NAMED as untested in a downturn, not dropped. `--common-years N` (now warning when the window asked for holds no fall) and `--allow-calm-window` remain as deliberate escapes, and a reference with no decline falls back to the longest shared window with a loud notice rather than failing. No migration, nothing stored |
+| S6e | done 2026-11-28 (HEAD c2f3afe) | passed (planner, 2026-12-01) | One downturn-evidence signal both ranking commands print from, so neither can grow a notice the other lacks. A window is flagged when it holds no decline of 20% or more, and separately when it is under the three-year floor; either way it is still ranked, never refused, and the warning names the `--common-years` (ranking) or `--min-history` (plan) number that reaches the next fall further back. `mf sip` keeps the horizon window on purpose. No migration, nothing stored |
+| S6f | done 2026-11-28 (HEAD 7b53878) | passed (planner, 2026-12-01) | The no-fall notice takes its VOLUME from how surprising the state is, so a warning that fires on nearly every run stops reading as noise. A plan measured over its own horizon gets a calm `note:`; a ranking where a fall-anchored default was left behind on purpose keeps the loud `!!`. The words after the marker come from one shared constant and are byte-identical either way. The three-year floor warning stays loud everywhere. No migration, nothing stored |
 | 1.3 | planned (now part of S1) | – | Upstox login and token |
 | 1.4 | planned | – | Daily candles with gap detection and backfill |
 | 1.5 | planned | – | Intraday candles |
