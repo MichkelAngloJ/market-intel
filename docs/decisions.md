@@ -511,3 +511,19 @@
   files are not in the database backup and must be kept separately.
 - Reason (owner): Priority is a comfortable local view of everything built - intraday, mutual
   funds, stocks, audit and health - in one place, with the capital input shared across modules.
+
+## 2026-12-04 - Remove the testing-laptop dependency
+
+- Decision: The main laptop (profile `full`, local Docker Postgres + Mongo) is the only machine
+  from now. The repo docs become one-laptop; the `restricted`/`cloud` profile and the
+  alternating-laptops workflow are marked retired (code and tests kept for history). A hand-back
+  and cloud-teardown checklist is added for the owner to run by hand - delete the Atlas cluster
+  and the Neon project, remove dead cloud settings, log out and revoke the testing laptop's
+  GitHub CLI, wipe its local data - gated on a verified, copied-off backup first. No database is
+  touched by the task itself.
+- Concern (planner): Deleting the cloud databases is irreversible, so the checklist requires a
+  verified, off-machine backup before anything is removed, and the deletions are the owner's own
+  console actions, never automated. The dead cloud connection strings are secrets to remove from
+  the .env files by hand.
+- Reason (owner): Testing is over; the main laptop is the live machine, and the free cloud
+  databases and the second laptop are no longer needed.
