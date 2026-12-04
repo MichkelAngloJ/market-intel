@@ -32,18 +32,21 @@ All commands run from `<repo folder>` with `uv run` in front.
 10. **On the `full` profile:** when you're done with the databases, stop them and quit Docker
     Desktop (see [Local Docker databases](#local-docker-databases)).
 11. **Weekly:** copy `BACKUP_DIR` to external storage (an external drive or your own cloud
-    storage). Once the cloud databases are deleted (0.11), these copies are the only ones away
-    from the main laptop.
+    storage). Once the cloud databases are gone (see
+    [Testing-laptop hand-back and cloud-database teardown](#testing-laptop-hand-back-and-cloud-database-teardown)),
+    these copies are the only ones away from the main laptop.
 
-**Alternating laptops (testing laptop and main laptop):** the repo is the only thing the two
-laptops share; each has its own planner chat and Claude Code, with separate memories (see the
-[workflow](workflow.md#shared-memory-is-the-repo)).
+**One machine (since 0.11).** The main laptop - profile `full`, local Docker databases - is the
+only machine. The testing laptop, the `restricted` profile and the free cloud databases are
+**retired**: the profile and its rules stay in the code and the tests, but no machine uses them
+(decision 2026-12-04). The order of a work session is unchanged, because the repo is still the
+only memory shared between sessions (see the
+[workflow](workflow.md#shared-memory-is-the-repo)):
 
-- Never work on both at once.
-- Always `git pull` first, then read [docs/progress.md](progress.md), work, run the tests and
-  pre-commit, and `git push` last, so the other laptop starts from the latest state.
+- `git pull` first, then read [docs/progress.md](progress.md), work, run the tests and
+  pre-commit, and `git push` last.
 - Update [docs/progress.md](progress.md) at the end of every task, before the last push.
-- `.env` is not synced: each laptop has its own.
+- `.env` belongs to the machine and is never committed or synced.
 
 Useful extras:
 
@@ -71,16 +74,16 @@ needs a fix now.
 | `config` WARN | Alert settings missing | Add the `ALERT_*` settings, or accept that no emails are sent |
 | `config_upstox` / `config_llm` WARN | Only some of the group's settings are set | Set all of them, or none |
 | `databases` FAIL, both unreachable on the `full` profile | Docker Desktop or the local databases aren't running | Start them (see [Local Docker databases](#local-docker-databases)) and run health again |
-| `databases` FAIL, MongoDB unreachable | Not a network list: the cloud MongoDB accepts any address (decision 2026-11-20); a connection failure means a password, TLS or service problem | Check the password in `.env`, the TLS options in the connection string and the provider's status page |
-| `databases` FAIL, Postgres unreachable | The database was asleep and the first connect timed out; or a password changed | Run health again; if it still fails, check the password in `.env` |
+| `databases` FAIL, MongoDB unreachable on its own | The MongoDB container isn't healthy, or its password or connection options changed | `docker compose -f docker/compose.yaml --env-file docker/compose.env ps`, then check the password and the options in `.env` |
+| `databases` FAIL, Postgres unreachable on its own | The Postgres container isn't healthy yet, or a password changed | Run health again once the container is `healthy`; if it still fails, check the password in `.env` |
 | `databases` FAIL, no TLS | A connection string without TLS to a remote host | Add `sslmode=require` (Postgres) or use `mongodb+srv://` / `tls=true` (MongoDB) |
-| `databases` WARN, storage | The free tier is 80% full | Clean up or plan a bigger tier |
+| `databases` WARN, storage | The configured limit (`PG_STORAGE_LIMIT_MB` / `MONGO_STORAGE_LIMIT_MB`) is 80% full | Clean up (see [Pruning a concluded universe's candles (S6g)](#pruning-a-concluded-universes-candles-s6g)) or raise the limit |
 | `pg_migrations` WARN, behind | New migrations in the code | `uv run alembic upgrade head` with the owner login, after CI is green |
 | `pg_migrations` FAIL, unknown version | The database is newer than this laptop's code | `git pull` |
 | `mongo_setup_drift` WARN | A collection, validator or index differs from `schemas.py` | `uv run python -m market_intel.mongo_setup` |
-| `mongo_rights_probe` FAIL | The app role's rights differ from the design | Check the role `mi_app_rw` in the provider console: one row per collection, no remove on `prediction_audit`, nothing database-wide except listCollections, dbStats and killAnyCursor |
-| `mongo_rights_probe` FAIL, created a collection | The app login could create collections | Fix the role, then drop the named stray collection in the provider console (the app login can't drop) |
-| `unexpected_collections` WARN | A collection that isn't in `schemas.py` | Find where it came from; drop it in the provider console if it isn't needed |
+| `mongo_rights_probe` FAIL | The app role's rights differ from the design | Check the role `mi_app_rw` in the local MongoDB (created by the scripts in `docker/mongo-init/`): one row per collection, no remove on `prediction_audit`, nothing database-wide except listCollections, dbStats and killAnyCursor |
+| `mongo_rights_probe` FAIL, created a collection | The app login could create collections | Fix the role, then drop the named stray collection with the setup login (the app login can't drop) |
+| `unexpected_collections` WARN | A collection that isn't in `schemas.py` | Find where it came from; drop it with the setup login if it isn't needed |
 | `laptop` WARN / FAIL | Under 10 GB / 2 GB free disk | Free up space; check the size of `logs/` and `data/` |
 | `backup_age` WARN | The newest complete backup (with a manifest) is older than `BACKUP_MAX_AGE_DAYS` (default 7), or there is none | Run the backup: `uv run python -m market_intel.backup` (databases running), then copy `BACKUP_DIR` to external storage |
 | `data_freshness` WARN | The last ingestion run failed | Read its error in `ingestion_runs` and the logs (from Phase 1) |
@@ -99,13 +102,13 @@ If several Postgres checks fail together (`databases`, `pg_migrations`, `data_fr
 3. `uv sync` (installs Python 3.12 and the locked dependencies).
 4. `uv run pre-commit install` (lint, format, secret scan and notebook stripping on every
    commit).
-5. Create `.env`: copy `.env.example` to `.env`, then copy the values from the other laptop
-   **securely**, with a USB drive or a password manager. **Never by email, chat or git.** Set
-   `APP_PROFILE`: `restricted` on the testing laptop, `full` on the main laptop (see
-   [Laptops and profiles](architecture.md#laptops-and-profiles)). Leave settings empty when
-   a default is fine.
-6. No network step for MongoDB: the cloud MongoDB accepts any address (decision
-   2026-11-20); a connection failure means a password, TLS or service problem.
+5. Create `.env`: copy `.env.example` to `.env` and fill it in. If you are moving from
+   another machine, carry the values **securely**, with a USB drive or a password manager.
+   **Never by email, chat or git.** Set `APP_PROFILE=full` (see
+   [Laptops and profiles](architecture.md#laptops-and-profiles); `restricted` is retired).
+   Leave settings empty when a default is fine.
+6. No network step for the databases: they are local Docker containers bound to `127.0.0.1`
+   (see [Local Docker databases](#local-docker-databases)).
 7. `uv run python -m market_intel.health`: everything should be OK or SKIP.
 
 ### Main laptop setup
@@ -132,10 +135,11 @@ The main laptop runs the `full` profile and Docker. In order:
    `git config user.email "<your GitHub no-reply address>"` (GitHub: Settings > Emails).
    Never a personal address: commits are public.
 5. `uv sync`, then `uv run pre-commit install`.
-6. **Copy `.env` securely** from the other laptop (USB drive or password manager; never by
-   email, chat or git) and set `APP_PROFILE=full`.
-7. **No MongoDB network step:** the cloud MongoDB accepts any address (decision
-   2026-11-20); a connection failure means a password, TLS or service problem.
+6. **Create `.env`** from `.env.example` and set `APP_PROFILE=full`. If you are carrying it
+   from another machine, do that securely (USB drive or password manager; never by email, chat
+   or git).
+7. **No database network step:** the databases are local Docker containers bound to
+   `127.0.0.1`.
 8. **Health check:** `ALERT_DRY_RUN=true uv run python -m market_intel.health` (in Git Bash;
    in PowerShell set `$env:ALERT_DRY_RUN = "true"` first). Everything should be OK or SKIP.
 9. **Quit Docker Desktop when idle:** it holds its memory (up to the WSL cap) even when no
@@ -217,8 +221,8 @@ in Postgres, `db.changeUserPassword()` in MongoDB), then in `.env`. After the fi
   only `market_intel` is dumped. A restore onto empty volumes relies on the init scripts and
   `docker/compose.env` to recreate them.
 - **Copy the backups off the laptop regularly** (an external drive or your own cloud
-  storage): once ingestion starts, the local databases are the only copy of the data. Never
-  copy backups into the repo or into git.
+  storage): the local databases are the only copy of the data, and since 0.11 no cloud database
+  holds anything either. Never copy backups into the repo or into git.
 - A real restore after data loss isn't scripted yet: plan it with the planner first.
 
 **Quit Docker when idle.** Stop the databases (`down`) and quit Docker Desktop when you don't
@@ -230,19 +234,72 @@ Containers that were still running when Docker Desktop quit start again with it
 
 | Secret | Lives in | How to change it |
 |---|---|---|
-| Postgres owner password (in `POSTGRES_ADMIN_URL`) | `.env` | `ALTER ROLE <owner role> PASSWORD '...'` in the provider's SQL editor |
-| Postgres `mi_app` password (in `POSTGRES_URL`) | `.env` | `ALTER ROLE mi_app PASSWORD '...'` in the SQL editor |
-| MongoDB setup and app passwords (in `MONGODB_ADMIN_URI`, `MONGODB_URI`) | `.env` | The provider console's "Edit password" for that database user |
+| Postgres owner password (in `POSTGRES_ADMIN_URL`) | `.env` | `ALTER ROLE <owner role> PASSWORD '...'` in `psql` inside the container, then in `docker/compose.env` |
+| Postgres `mi_app` password (in `POSTGRES_URL`) | `.env` | `ALTER ROLE mi_app PASSWORD '...'` in `psql` inside the container, then in `docker/compose.env` |
+| MongoDB setup and app passwords (in `MONGODB_ADMIN_URI`, `MONGODB_URI`) | `.env` | `db.changeUserPassword()` with the root login in the container, then in `docker/compose.env` |
 | Gmail app password (`ALERT_EMAIL_APP_PASSWORD`) | `.env` | Delete it in the Google account and create a new one |
 | Docker database passwords | `docker/compose.env` (main laptop) | Change it in the database too (see [Local Docker databases](#local-docker-databases)), then in `.env` |
 | GitHub CLI login | The CLI's own credential store | `gh auth refresh`, or `gh auth logout` and log in again |
 | Colab secrets | Colab's Secrets panel | Edit them in the panel |
 
-After changing a secret, update `.env` on **every** laptop and run health.
+After changing a secret, update `.env` on the main laptop and run health. (Until 0.11 that meant every laptop; there is only one now.)
 
 **If a secret leaks** (pasted, committed, shown on screen): change it **immediately**, then
 update every laptop's `.env`. Bots scan public repos within minutes. If it was committed,
 changing the secret matters more than rewriting history.
+
+## Testing-laptop hand-back and cloud-database teardown
+
+A one-off, **done by hand by the owner**, in this order. No command in this project deletes a
+cloud database, and nothing here is automated: steps c and e are irreversible, so the backup
+gate in step a comes first.
+
+**a. The backup gate - do nothing else until all three are true.**
+
+1. The local databases are running and a fresh backup exists:
+   `uv run python -m market_intel.backup`.
+2. It restore-tests clean: `uv run python -m market_intel.backup --verify` ends with
+   `result: OK` (it checks the NEWEST backup, so run it right after the backup).
+3. `BACKUP_DIR` has been copied to external storage, away from the main laptop.
+
+   The model booster files under `DATA_DIR/models` are **not** in the backup; copy them too if
+   you want to be able to score without retraining (see [Models](#models)).
+
+**b. Check the testing laptop holds nothing you still need.** Its market data is
+re-downloadable and its database was the cloud one; the backups from step a are the copies.
+Anything you typed by hand and never pushed (notes, exports, a `.env` value you have nowhere
+else) is the only thing that cannot be recreated.
+
+**c. Delete the cloud databases** in their own web consoles: the MongoDB Atlas cluster and the
+Neon Postgres project. **Irreversible** - the data and the logins go with them.
+
+**d. Remove the dead cloud settings from `.env`** on both machines by hand: the cloud
+`POSTGRES_URL`, `POSTGRES_ADMIN_URL`, `MONGODB_URI` and `MONGODB_ADMIN_URI`, and anything else
+that only existed for the `restricted` profile. The main laptop's `.env` keeps the `127.0.0.1`
+URLs of the local Docker databases. `.env` is never committed, so this never touches the repo.
+A deleted database's password is still a password: if it was ever pasted anywhere, treat it as
+leaked (see [Secrets](#secrets)).
+
+**e. On the testing laptop:** `gh auth logout`, then revoke that token in the GitHub account
+(Settings > Developer settings, or the Applications page for the CLI's authorisation), delete
+the local clone (with its `.env`, `logs/` and `data/`), and empty the recycle bin.
+
+**f. The "it's done" check**, on the main laptop with the local databases running and
+`APP_PROFILE=full`:
+
+```text
+uv run python -m market_intel.health
+uv run python -m market_intel.db_check
+uv run pytest
+uv run python -m market_intel.backup --verify
+```
+
+Health should be OK or SKIP throughout, `db_check` should pass for both databases, the tests
+should pass, and the restore test should end `result: OK`. Nothing should mention a cloud host
+any more.
+
+After this, the `restricted` profile is retired: the code and its tests stay (rule R1 and the
+TLS rule are still worth having), but no machine runs it.
 
 ## Migrations
 
@@ -964,8 +1021,9 @@ local and is never republished.
 
 - **"uv not found"** after installing uv: fully restart VS Code (or the laptop) so it picks up
   the new PATH, or use `.venv\Scripts\python.exe` directly.
-- **The first query after a while is slow:** the cloud database is waking up from sleep.
-  Connections retry once after 3 s.
+- **The first query after starting Docker is slow:** the containers are still warming up.
+  Connections retry once after 3 s. (The retired cloud Postgres also slept after five idle
+  minutes; that is no longer a cause.)
 - **VS Code asks to enable `python.terminal.useEnvFile`:** do **not** enable it. It would load
   `.env` into every terminal; the project reads `.env` itself.
 - **An unexpected real alert email:** check whether the same alert was throttled before
