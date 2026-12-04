@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-01, HEAD 99b61d6. Updated at the end of every task (see
+Last updated: 2026-12-04, HEAD 8e2a80a. Updated at the end of every task (see
 [CLAUDE.md](../CLAUDE.md)).
 
 ## Current
@@ -20,8 +20,9 @@ Last updated: 2026-12-01, HEAD 99b61d6. Updated at the end of every task (see
   (AMFI NAV, ranking, "how sure" history stats, split calculator with minimums, keep/exit
   flags); S7 dashboard + scheduler + end-to-end test + daily stock predictions/audit/paper
   trading. Every module takes the owner's capital amount (a shared sizing component, S5i).
-- Now: 0.11 (remove the testing-laptop dependency: a hand-back and cloud-teardown checklist,
-  and one-laptop docs) in progress. S6a to S7b reviews all PASSED (planner, 2026-11-27 to
+- Now: 0.11 (remove the testing-laptop dependency) done, awaiting planner review. The
+  teardown itself is the OWNER's: the runbook's hand-back checklist is written, nothing has
+  been deleted yet. S6a to S7b reviews all PASSED (planner, 2026-11-27 to
   2026-12-04). S7b was the last S7 piece, so the sprint's dashboard / scheduler /
   end-to-end-test / daily-stock-predictions goal is complete except the scheduler (planned
   1.8). No task is started without a prompt.
@@ -206,7 +207,7 @@ Last updated: 2026-12-01, HEAD 99b61d6. Updated at the end of every task (see
 | 0.9a | done 2026-11-20 (HEAD 1dfb7ce) | passed (planner, 2026-11-20) | Shared tracking files; phase titles; main laptop setup in the runbook |
 | 0.9b | done 2026-11-21 (HEAD 3961a2b) | passed (planner, 2026-11-21) | Local Docker databases on the main laptop (migrated, set up, backup with manifest and restore test); commit-email guard (hook + CI history test) |
 | 0.10 | done 2026-11-21 (HEAD 4eb9574) | passed (planner, 2026-11-21) | Phase 0 wrap-up: `backup_age` health check and `BACKUP_MAX_AGE_DAYS`; Phase 0 review; spec (cloud databases, AI access through MCP); tag `phase-0` |
-| 0.11 | in progress (2026-12-04) | – | Remove testing-laptop dependency (hand-back checklist, cloud databases per the 0.10 decision, two-laptop docs) |
+| 0.11 | done 2026-12-04 (HEAD 8e2a80a) | awaiting planner review | Docs and config only, touching no database. A hand-back and cloud-teardown checklist in the runbook, to be run BY HAND by the owner and gated on a verified backup that has been copied off the laptop: delete the Atlas cluster and the Neon project in their consoles, strip the dead cloud settings from the `.env` files, log out and revoke the testing laptop's GitHub CLI, wipe its clone, then re-check health, `db_check`, pytest and `backup --verify` on the main laptop. The rest of the docs become one machine: the `restricted` profile, the cloud databases and the alternating-laptops routine are marked RETIRED in the runbook, architecture, spec, workflow, README and `.env.example`. The profile machinery, rule R1, the TLS rule and all their tests are kept untouched, so no setting was removed |
 | 1.0 | done 2026-11-21 (HEAD 3938cd5) | passed (planner, 2026-11-22) | Groundwork: one log file per component; background alerts with a bounded exit flush and a locked throttle; `market_intel.sources` interface, typed records and a fake source; multi-window rate limiter with Upstox defaults and 429 back-off; `ingestion_run` helper |
 | 1.1 | done 2026-11-22 (HEAD c31dfe5) | passed (planner, 2026-11-22) | Instruments from Upstox's public NSE file (EQ, BE, indices) with conditional GET, size caps, safety valve and symbol history; sector import from the Nifty 500 list CSV; watchlist (max 50, database only); migration 0004; strict URL masking in logs; cloud MongoDB access decision logged |
 | 1.2 | done 2026-11-22 (HEAD 8317a95) | passed (planner, 2026-11-22) | 11 RSS feeds (6 news, 5 NSE/BSE) into `news_items` with `available_at`, dedupe and clear-match symbols; reusable source-health alerts and the `sources` health check; `partial` run status; factor map; spec, plan and five decisions |
@@ -247,6 +248,11 @@ Last updated: 2026-12-01, HEAD 99b61d6. Updated at the end of every task (see
   taken before manifests existed; it has no manifest and leaves with the 7-per-kind rotation.
 - Testing laptop (`restricted`): unchanged, on the cloud databases (migration 0003, MongoDB
   collections set up).
+- 0.11 (2026-12-04): no database was touched, no migration, no code behaviour changed. The
+  local Postgres stays at 0012. The cloud Postgres and MongoDB still EXIST: deleting them is
+  step c of the owner's checklist and has not been done. The `restricted` profile is still a
+  valid value in `config.py` and still has its tests; only the comments and the docs now call
+  it retired.
 - S7b (2026-12-01): no database change at all - still migration 0012, no new table, no new
   row written by the dashboard. The only new local artefact is `DATA_DIR/dashboard.json`,
   which remembers the capital the screen starts from and is gitignored. Four new
@@ -442,6 +448,19 @@ Last updated: 2026-12-01, HEAD 99b61d6. Updated at the end of every task (see
 
 ## Carry-forward items
 
+- The testing laptop and the cloud databases are NOT gone yet. 0.11 wrote the checklist;
+  the owner runs it by hand (runbook, "Testing-laptop hand-back and cloud-database teardown").
+  Until step a is satisfied - a fresh backup, `--verify` OK, `BACKUP_DIR` copied off the
+  laptop - nothing may be deleted, because steps c and e cannot be undone.
+- The `restricted` profile is retired but still live code: rule R1, the TLS rule and their
+  tests are untouched and `APP_PROFILE=restricted` would still start. It is kept because
+  `server` will want the same rules; nothing uses it.
+- `docs/workflow.md` keeps the heading `## Two laptops` with a RETIRED line under it, because
+  `tests/test_docs.py` lists that exact heading as required and old tests are not edited. If
+  the planner wants the heading renamed, that test's list has to be changed in the same task.
+- After the cloud databases are deleted, the local Docker volumes and `BACKUP_DIR` hold the
+  ONLY copy of the data, so the weekly copy of `BACKUP_DIR` to external storage stops being
+  housekeeping and becomes the backup.
 - The dashboard is TWO programs and the screen needs the backend: start
   `dashboard api` first, then `dashboard ui`. Both bind to 127.0.0.1 only; never change that
   to `0.0.0.0`, and a test checks the command line never does.
@@ -488,8 +507,9 @@ Last updated: 2026-12-01, HEAD 99b61d6. Updated at the end of every task (see
   collection also needs its role row added in the running local database. The runbook's
   "Adding a MongoDB collection" checklist doesn't say how yet; settle it with the first new
   collection.
-- The cloud MongoDB accepts any address (decision 2026-11-20): passwords stay only in `.env`
-  and are changed at once if exposed; the cloud databases are deleted in 0.11.
+- The cloud MongoDB accepted any address (decision 2026-11-20): its password stays only in
+  `.env` and is changed at once if exposed. Both cloud databases are deleted by the owner's
+  0.11 checklist; afterwards those connection strings leave the `.env` files too.
 - Testing laptop: the next time it is used, after `git pull`: `uv run alembic upgrade head`
   (0005) and `uv run python -m market_intel.mongo_setup` (the 1.2 and 1.2b news_items
   validator and indexes), then `news migrate-exchange-keys` if its database holds exchange
@@ -647,9 +667,10 @@ Last updated: 2026-12-01, HEAD 99b61d6. Updated at the end of every task (see
 - Owner: download the Nifty 500 list CSV by hand and run `instruments import-sectors`
   (dry run first); see the runbook (Instruments and watchlist).
 - Before the testing laptop is handed back: log out of GitHub CLI, revoke its token, delete
-  its `.env`.
+  its clone and `.env`. Full checklist in the runbook
+  ("Testing-laptop hand-back and cloud-database teardown").
 - Main laptop: quit Docker Desktop when not using local databases (it holds 6 GB).
-- Main laptop: back up after work days and copy `BACKUP_DIR` to external storage weekly; once
-  ingestion starts and the cloud databases are deleted (0.11), these are the only copies.
+- Main laptop: back up after work days and copy `BACKUP_DIR` to external storage weekly.
+  Once the owner's 0.11 checklist has deleted the cloud databases, these are the only copies.
 - Before AI first queries project data (Phase 2 at the latest): plan the MCP connection
   task (free, read-only login, local only).
