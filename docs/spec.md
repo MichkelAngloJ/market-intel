@@ -34,11 +34,12 @@ validates.
   changing machines needs no code changes.
 - PostgreSQL: prices, features, predictions, paper trades. MongoDB: news, LLM extractions,
   audit records.
-- Testing phase: free cloud databases, used only by the testing laptop and deleted in 0.11.
-  Local Docker databases run on the main laptop; copies away from it come from copying the
-  backup folder to external storage. A move to an always-free ARM cloud VM happens only when
-  the owner decides.
-- Laptops aren't always on: ingestion must detect gaps and backfill.
+- One machine (0.11): the main laptop, profile `full`, with Postgres and MongoDB in local
+  Docker. Copies of the data come only from copying the backup folder to external storage. The
+  free cloud databases of the testing phase, and the second laptop that used them, are retired
+  and deleted by hand (decision 2026-12-04). A move to an always-free ARM cloud VM happens only
+  when the owner decides.
+- The laptop isn't always on: ingestion must detect gaps and backfill.
 - Memory: container limits; no heavy training while ingestion runs.
 - GPU: the main laptop's 4 GB GPU for small models; Colab's free GPU for heavier training.
 - The repo is public: code and docs only.

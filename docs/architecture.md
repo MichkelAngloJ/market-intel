@@ -5,9 +5,10 @@ How market-intel works today, and what is planned. For day-to-day operation see 
 
 ## Overview
 
-A command-line project in Python 3.12, run on one of two laptops (synced through git), with a
-Postgres database and a MongoDB database. The testing laptop uses free cloud databases; the main
-laptop runs both in local Docker containers (since task 0.9b). Nothing is scheduled yet: every
+A command-line project in Python 3.12, run on the owner's main laptop, with a Postgres
+database and a MongoDB database, both in local Docker containers (since task 0.9b). Until 0.11
+a second laptop ran the same code on free cloud databases; that machine and those databases are
+retired (see [Laptops and profiles](#laptops-and-profiles)). Nothing is scheduled yet: every
 command runs only when started.
 
 ### Components now
@@ -16,7 +17,7 @@ Solid lines exist today. Dashed boxes and lines are **planned**.
 
 ```mermaid
 flowchart LR
-    subgraph Laptop[Testing laptop or main laptop]
+    subgraph Laptop[Main laptop]
         CLI[CLI commands]
         CFG[env file and profile]
         LOGS[logs folder]
@@ -26,11 +27,11 @@ flowchart LR
     CLI --> ALERTS[Alerts]
     ALERTS --> SMTP[Gmail SMTP]
     SMTP --> INBOX[Inbox]
-    CLI -->|app login| PG[(Postgres - cloud on testing laptop - Docker on main laptop)]
+    CLI -->|app login| PG[(Postgres - local Docker)]
     CLI -->|owner login - migrations only| PG
-    CLI -->|app login| MDB[(MongoDB - cloud on testing laptop - Docker on main laptop)]
+    CLI -->|app login| MDB[(MongoDB - local Docker)]
     CLI -->|setup login - mongo_setup only| MDB
-    CLI -->|backup - full profile only| BAK[Backup folder outside the repo]
+    CLI -->|backup - full profile only| BAK[Backup folder outside the repo] --> EXT[External storage]
     CLI -->|git push and pull| GH[GitHub public repo]
     GH --> CI[ci.yml checks]
     GH --> SMOKE[compose-smoke with Docker databases]
@@ -111,20 +112,25 @@ All are run with `uv run` in front.
 
 ## Laptops and profiles
 
-Each laptop's `.env` sets `APP_PROFILE`, named by what that machine may do:
+A machine's `.env` sets `APP_PROFILE`, named by what that machine may do. Only `full`
+is in use:
 
 | Profile | Used on | Databases | Broker keys | One-word hosts (Docker service names) |
 |---|---|---|---|---|
-| `restricted` | The testing laptop (now): testing and validation | Cloud only (it can't run Docker) | Not allowed (rule R1) | Not local: need TLS |
-| `full` | The main laptop (from about 21 Nov 2026): main work | Local Docker (since 0.9b) | Allowed | Local |
+| `full` | The main laptop: the only machine | Local Docker (since 0.9b) | Allowed | Local |
+| `restricted` | **Retired** (0.11). Was the testing laptop: testing and validation | Was cloud only (it couldn't run Docker) | Not allowed (rule R1) | Not local: need TLS |
 | `server` | Later hosting | Docker allowed | Allowed | Local |
 
-- The two laptops are used **alternately**, synced through git (see the
+- **One machine since 0.11** (decision 2026-12-04): the main laptop on the `full` profile, with
+  Postgres and MongoDB in local Docker containers (see [Databases](#databases) and the runbook's
+  [Local Docker databases](runbook.md#local-docker-databases)). The repo is still the only
+  memory shared between sessions, so the pull-first, push-last routine stays (see the
   [runbook](runbook.md#daily-routine)).
-- The main laptop runs Postgres and MongoDB in local Docker containers (see
-  [Databases](#databases) and the runbook's
-  [Local Docker databases](runbook.md#local-docker-databases)). The testing laptop stays on the
-  cloud databases until it is handed back.
+- The testing laptop, the free cloud databases and with them the `restricted` profile are
+  retired. The profile, rule R1 and the TLS rule stay in the code and in the tests - they cost
+  nothing and `server` will want them - but no machine runs `restricted`. The hand-back and the
+  teardown are in the runbook's
+  [Testing-laptop hand-back and cloud-database teardown](runbook.md#testing-laptop-hand-back-and-cloud-database-teardown).
 - **Go live** only after validation.
 
 ## Configuration and profiles
@@ -159,9 +165,9 @@ see `src/market_intel/config.py`.
 | What | Where | In git? |
 |---|---|---|
 | Code, docs, tests | Public GitHub repo (source-available, see [LICENSE](../LICENSE.md)) | Yes |
-| `.env` (secrets and machine settings) | Each laptop, copied by hand | **Never** |
+| `.env` (secrets and machine settings) | The main laptop, written by hand | **Never** |
 | `docker/compose.env` (Docker database passwords) | The main laptop | **Never** |
-| `logs/` | JSON log files on each laptop, one per component (`LOG_DIR`) | Never |
+| `logs/` | JSON log files on the laptop, one per component (`LOG_DIR`) | Never |
 | `data/mlflow/`, `data/models/` | MLflow tracking (sqlite + artifacts), model files and cards | Never |
 | `data/` | Local data and state, e.g. `data/state/alert_throttle.json` the downloaded instrument files in `data/raw/upstox/instruments/`, and the news feed and source-health state in `data/state/` (`DATA_DIR`) | Never |
 | `drive_sync/` | Local folder for exports and backups | Never |
@@ -174,8 +180,8 @@ see `src/market_intel/config.py`.
 (containers are disposable; `docker compose down` keeps the volumes, `down -v` deletes them).
 Once ingestion starts these volumes hold the only copy of the data, so backups are taken with
 `market_intel.backup` and copied off the laptop (see the runbook's
-[Local Docker databases](runbook.md#local-docker-databases)). On the `restricted` profile the
-databases are the cloud services.
+[Local Docker databases](runbook.md#local-docker-databases)). They are the only copy of the
+data: the cloud databases that once held a second one are retired (0.11).
 
 **Never in git:** market data, predictions, signals, model files, paper-trading results and
 notebook outputs. `.gitignore` blocks the folders (`data/`, `models/`, `mlruns/`, `logs/`,
@@ -273,18 +279,22 @@ could be any machine on the network, so it needs TLS.
 
 ## Databases
 
-- **Testing phase (cloud):** Postgres 18 on Neon's free plan and MongoDB 8.0 on Atlas M0.
-  Free-tier limits (checked 2026-11-13): Neon 1 GB storage, compute sleeps after 5 minutes
-  idle (the first query after that is slower); Atlas M0 512 MB storage, about 100
-  operations/second. `PG_STORAGE_LIMIT_MB` and `MONGO_STORAGE_LIMIT_MB` hold the limits.
+- **Local Docker (the only databases, `full` profile):** Postgres 18 and MongoDB 8.0 in
+  `docker/compose.yaml`. `PG_STORAGE_LIMIT_MB` and `MONGO_STORAGE_LIMIT_MB` hold the sizes
+  health measures against; they are a configured budget, not a disk.
+- **Retired testing phase (cloud, until 0.11):** Postgres 18 on Neon's free plan and MongoDB
+  8.0 on Atlas M0, used only by the testing laptop. Their limits (checked 2026-11-13) were
+  Neon 1 GB with compute sleeping after 5 idle minutes, and Atlas M0 512 MB at about 100
+  operations/second - which is why the storage checks and the TLS rule exist at all. Both are
+  deleted by hand (decision 2026-12-04).
 - **`db_check`** shows, for each database: reachable, host (never user, password or URL),
   server version, latency (median of 3 pings), TLS (checked client-side), storage against the
   limit, a write test that leaves nothing behind, and unexpected MongoDB collections (as a
   warning). Exit code 0 when all is well, 1 otherwise. A failure or a TLS refusal sends a
   critical alert; storage at 80% or more sends a warning.
-- **Docker on the main laptop (task 0.9):** `docker/compose.yaml` runs the same versions (postgres:18,
-  mongo:8.0), with credentials from the git-ignored `docker/compose.env`. Ports listen on the
-  local machine only. On first start, init scripts create the same logins as in the cloud:
+- **Docker on the main laptop (task 0.9):** `docker/compose.yaml` runs postgres:18 and
+  mongo:8.0, with credentials from the git-ignored `docker/compose.env`. Ports listen on the
+  local machine only. On first start, init scripts create the two limited logins:
   the Postgres app login `mi_app` (password `PG_APP_PASSWORD`), and the MongoDB role
   `mi_app_rw` with the app user and the setup user, all stored in `admin` (connect with
   `?authSource=admin`). Data persists in Docker volumes. To start it: copy
@@ -1693,13 +1703,13 @@ Data Health page (no secrets; hosts may appear).
   - **Python 3.12 pin:** the project requires Python 3.12. Colab's newest runtime uses Python
     3.13, so pick runtime version **2026.07** (Python 3.12) under *Runtime > Change runtime
     type > Runtime version* until Phase 3 decides.
-  - How training data reaches Colab is decided in Phase 3. The cloud MongoDB accepts any
-    address (decision 2026-11-20) but is deleted in 0.11, so Colab can't rely on it.
+  - How training data reaches Colab is decided in Phase 3. The cloud MongoDB it could once
+    have read is deleted (0.11), and the local databases are bound to `127.0.0.1`, so Colab
+    cannot reach the data at all: it has to be carried there.
 - **Main laptop (`full` profile, since 0.9b):** the same versions, Postgres 18 and MongoDB 8.0,
   in Docker (`docker/compose.yaml`, passwords in `docker/compose.env`). Ports are bound to
   127.0.0.1 only and each container is capped at 2 GB of memory. The databases started fresh,
-  were migrated (to 0004 since 1.1) and set up with `mongo_setup`; the app connects with the same
-  limited logins as in the cloud.
+  were migrated and set up with `mongo_setup`; the app connects with limited logins.
   - **Backups:** `python -m market_intel.backup` writes one Postgres dump (`pg_dump`, custom
     format), one MongoDB archive (`mongodump`, gzip) and a JSON manifest to `BACKUP_DIR`,
     named by UTC timestamp, and keeps the newest 7 of each kind. The manifest holds the UTC
@@ -1709,9 +1719,10 @@ Data Health page (no secrets; hosts may appear).
     it into throwaway databases (`market_intel_restore_test`), requires the counts to match
     the manifest exactly, shows today's live counts for information, and drops the throwaway
     databases again.
-  - The free cloud databases are used only by the testing laptop and are deleted in 0.11
-    (decision 2026-11-21). Copies away from the main laptop come from copying `BACKUP_DIR` to
-    external storage; health's `backup_age` warns when the newest backup is old.
+  - The free cloud databases were used only by the testing laptop and are deleted by hand in
+    0.11 (decisions 2026-11-21 and 2026-12-04), so copies away from the main laptop come only
+    from copying `BACKUP_DIR` to external storage; health's `backup_age` warns when the newest
+    backup is old. The model booster files under `DATA_DIR/models` are not in the backup.
 
 ## Testing and CI
 

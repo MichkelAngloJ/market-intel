@@ -44,8 +44,8 @@ DECISION_DATE = "2026-11-12"
 LLM_DEFAULT_CAP_INR = 1000
 LLM_ABSOLUTE_MAX_INR = 2000
 
-# restricted: testing, cloud databases, no broker keys (rule R1)
-# full: main work, Docker databases, broker keys allowed
+# full: the main laptop, Docker databases, broker keys allowed - the only profile in use
+# restricted: RETIRED (0.11); was the testing laptop on cloud databases, no broker keys (R1)
 # server: later hosting
 Profile = Literal["restricted", "full", "server"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]

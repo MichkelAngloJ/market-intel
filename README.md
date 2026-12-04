@@ -41,7 +41,8 @@ news and exchange feeds with source-health alerts are in place.
 3. Install Python 3.12 and the locked dependencies: `uv sync`
 4. Install the git hooks (lint, format, secret scan, notebook stripping):
    `uv run pre-commit install`
-5. Copy `.env.example` to `.env` and set `APP_PROFILE` (`restricted`, `full` or `server`; see
+5. Copy `.env.example` to `.env` and set `APP_PROFILE=full` (`restricted` is retired and
+   `server` is for later hosting; see
    [Laptops and profiles](docs/architecture.md#laptops-and-profiles)). Leave other values
    empty until a task needs them; never commit `.env`.
 6. Run the health check: `uv run python -m market_intel.health`

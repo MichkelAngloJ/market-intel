@@ -15,7 +15,7 @@ As in the spec's [Roles](spec.md#roles):
 
 ## Shared memory is the repo
 
-- Planner chats and Claude Code sessions on each laptop do NOT share memory.
+- Planner chats and Claude Code sessions do NOT share memory with each other.
 - Sources of truth:
   - [docs/progress.md](progress.md): status
   - [docs/decisions.md](decisions.md): why
@@ -72,7 +72,11 @@ are appended to [decisions.md](decisions.md); old entries are never edited.
 
 ## Two laptops
 
-- **Testing laptop:** profile `restricted`; cloud databases; no Docker; no broker keys.
-- **Main laptop:** profile `full`; Docker; GPU; broker keys allowed.
-- Pull first, push last; never work on both at once; each laptop has its own `.env`. Details
-  in the [runbook](runbook.md#daily-routine).
+**Retired since 0.11 (2026-12-04): there is one machine.**
+
+- **Main laptop:** profile `full`; local Docker databases; GPU; broker keys allowed.
+- **Testing laptop:** was profile `restricted` on cloud databases, with no Docker and no broker
+  keys. Handed back, and its databases deleted, with the runbook's
+  [checklist](runbook.md#testing-laptop-hand-back-and-cloud-database-teardown).
+- Pull first, push last; `.env` belongs to the machine and is never committed. Details in the
+  [runbook](runbook.md#daily-routine).
